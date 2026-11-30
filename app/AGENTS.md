@@ -14,7 +14,7 @@ state, no parallel cache.
 1. `components/ui/` — shadcn primitives, added with the CLI and owned as source. Read the added files,
    keep them close to upstream, and update with `add --dry-run` / `--diff` (never `--overwrite`
    without explicit approval).
-2. `app/_components/` — LendLoop domain components (`ToolCard`, `StatusBadge`, `RequestRow`, ...).
+2. `app/_components/` — LendLoop domain components (`ToolCard`, `StatusMark`, `RequestRow`, ...).
    They compose primitives and own the domain state maps.
 3. Page files — compose domain components, read data through Convex hooks, and hold no styling logic.
 

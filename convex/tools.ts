@@ -1,0 +1,105 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import {
+  categoryValidator,
+  availabilityValidator,
+} from "./schema";
+import { assertToolOwner, requireAdmin, requireUser } from "./lib";
+
+const toolFields = {
+  name: v.string(),
+  category: categoryValidator,
+  condition: v.string(),
+  description: v.string(),
+  neighborhood: v.string(),
+};
+
+export const listPublic = query({
+  args: {},
+  handler: async (ctx) => {
+    const tools = await ctx.db.query("tools").collect();
+    return tools.map(({ name, category }) => ({ name, category }));
+  },
+});
+
+export const listAll = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireUser(ctx);
+    const tools = await ctx.db.query("tools").collect();
+    return await Promise.all(
+      tools.map(async (tool) => {
+        const owner = await ctx.db.get(tool.ownerId);
+        return {
+          ...tool,
+          ownerName: owner?.name ?? "",
+        };
+      }),
+    );
+  },
+});
+
+export const mine = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    return await ctx.db
+      .query("tools")
+      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+      .collect();
+  },
+});
+
+export const create = mutation({
+  args: toolFields,
+  returns: v.id("tools"),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    return await ctx.db.insert("tools", {
+      ...args,
+      ownerId: user._id,
+      availability: "available",
+    });
+  },
+});
+
+export const update = mutation({
+  args: { toolId: v.id("tools"), ...toolFields },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { toolId, ...fields } = args;
+    await assertToolOwner(ctx, toolId);
+    await ctx.db.patch(toolId, fields);
+    return null;
+  },
+});
+
+export const remove = mutation({
+  args: { toolId: v.id("tools") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await assertToolOwner(ctx, args.toolId);
+    await ctx.db.delete(args.toolId);
+    return null;
+  },
+});
+
+export const removeByAdmin = mutation({
+  args: { toolId: v.id("tools") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    await ctx.db.delete(args.toolId);
+    return null;
+  },
+});
+
+export const setAvailability = mutation({
+  args: { toolId: v.id("tools"), availability: availabilityValidator },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await assertToolOwner(ctx, args.toolId);
+    await ctx.db.patch(args.toolId, { availability: args.availability });
+    return null;
+  },
+});

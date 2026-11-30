@@ -42,9 +42,16 @@ Interactive targets stay at least 44px on touch.
 ## Status is never colour alone
 
 Domain states are `available`, `on loan`, `requested`, `approved`, `refused`, `returned`, `overdue`,
-and `trusted lender`. One `StatusBadge` in `app/_components/` maps each state to a `Badge` variant,
-a label, and an icon, so a status cannot be invented in a one-off place. Always pair colour with text
-or an icon; contrast stays at least 4.5:1 for text.
+and `trusted lender`. One `StatusMark` in `app/_components/` owns the mapping: a monospace uppercase
+word with a 1px ruled underline — solid, dashed, or dotted. No coloured dots, no pill: the rule
+carries the state, so the label stays readable without colour. Contrast stays at least 4.5:1.
+
+## House grammar
+
+Keep the same codes in every connected view: 1px hairlines (`ring-1` / `border-border`), monospace
+uppercase badges, no heavy drop shadows, and exactly one `signal` button per view. Every other
+action stays `outline` or `ghost`. A card's click target opens a drawer with the full record; the
+list itself stays scannable and never carries owner details in its compact rows.
 
 ## Motion
 
@@ -76,7 +83,7 @@ Every data view has all of these shaped before it ships:
 
 Primitives come from `components/ui/` via the shadcn CLI; domain pieces live in `app/_components/`.
 Reach for these before building another variant: `ToolCard` (full `Card` composition),
-`AvailabilityFilter` (`ToggleGroup`), `StatusBadge` (`Badge` variants), `RequestRow` (`Table`/`Item`),
+`AvailabilityFilter` (`ToggleGroup`), `StatusMark` (ruled mono label), `RequestRow` (`Table`/`Item`),
 `DateRangePicker` (`Calendar` + `Popover`), `ConfirmDialog` (`AlertDialog`), and `AutomationActivity`
 for the "Reminder sent 2 days ago" note. Run `npx shadcn@latest docs <component>` before writing each
 one and follow the `shadcn` skill's composition rules (groups, titles on overlays, form fields, icons).
