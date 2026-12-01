@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 
 import {
   CategoryGlyph,
@@ -113,7 +114,11 @@ export function ToolCard({
               Request to borrow
             </Button>
           ) : (
-            <Button variant="signal" className="min-h-11" render={<a href="/sign-in" />}>
+            <Button
+              variant="signal"
+              className="min-h-11"
+              render={<Link href="/sign-in" />}
+            >
               Sign in to request
             </Button>
           )}
