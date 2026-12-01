@@ -9,11 +9,11 @@ const statusByAvailability: Record<
   available: { label: "READY", ruleClassName: "border-solid text-foreground" },
   lent_out: {
     label: "ON LOAN",
-    ruleClassName: "border-dashed text-muted-foreground",
+    ruleClassName: "border-solid text-muted-foreground",
   },
   maintenance: {
     label: "PAUSED",
-    ruleClassName: "border-dotted text-muted-foreground",
+    ruleClassName: "border-solid text-zinc",
   },
 };
 
@@ -27,7 +27,7 @@ export function StatusMark({
   return (
     <span
       className={cn(
-        "inline-flex border-b pb-0.5 font-mono text-[0.65rem] uppercase tracking-widest",
+        "inline-flex border-b-2 pb-1 font-mono text-xs font-medium uppercase tracking-[0.18em]",
         status.ruleClassName,
       )}
     >

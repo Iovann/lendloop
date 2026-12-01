@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { XIcon } from "lucide-react";
 
 import {
   CategoryGlyph,
@@ -73,41 +74,57 @@ export function ToolCard({
             <StatusMark availability={tool.availability} />
           </CardAction>
         </CardHeader>
-        <CardContent className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
+        <CardContent className="break-words font-mono text-xs uppercase tracking-wide text-muted-foreground">
           {tool.condition}
         </CardContent>
       </DialogTrigger>
 
-      <DialogContent className="gap-0 rounded-sm border border-border bg-card p-0 sm:max-w-md">
-        <DialogHeader className="border-b border-border p-6">
+      <DialogContent
+        showCloseButton={false}
+        className="gap-0 rounded-sm border border-border bg-card p-0 sm:max-w-md"
+      >
+        <DialogClose
+          render={
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="absolute top-4 right-4"
+            />
+          }
+        >
+          <XIcon className="size-4" />
+          <span className="sr-only">Close</span>
+        </DialogClose>
+
+        <DialogHeader className="border-b border-border p-6 pr-14">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-sm border border-border bg-background">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-sm border border-border bg-background">
                 <CategoryGlyph category={tool.category} />
               </span>
-              <DialogTitle className="font-heading text-3xl font-bold uppercase leading-none tracking-tight">
+              <DialogTitle className="break-words font-heading text-3xl font-bold uppercase leading-none tracking-tight">
                 {tool.name}
               </DialogTitle>
             </div>
             <StatusMark availability={tool.availability} />
           </div>
-          <DialogDescription className="font-mono text-xs uppercase tracking-widest">
+          <DialogDescription className="break-words font-mono text-xs uppercase tracking-widest">
             {categoryMeta[tool.category].label} · {tool.condition}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-6 p-6">
-          <p className="border-l-2 border-signal pl-4 text-sm leading-relaxed">
+          <p className="break-words border-l-2 border-signal pl-4 text-sm leading-relaxed">
             {tool.description}
           </p>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-5 font-mono text-xs uppercase tracking-wide">
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Owner</dt>
-              <dd className="mt-1.5">{tool.ownerName}</dd>
+              <dd className="mt-1.5 break-words">{tool.ownerName}</dd>
             </div>
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Neighbourhood</dt>
-              <dd className="mt-1.5">{tool.neighborhood}</dd>
+              <dd className="mt-1.5 break-words">{tool.neighborhood}</dd>
             </div>
           </dl>
         </div>
@@ -133,7 +150,7 @@ export function ToolCard({
               Sign in to request
             </Button>
           )}
-          <DialogClose render={<Button variant="ghost" className="min-h-11" />}>
+          <DialogClose render={<Button variant="outline" className="min-h-11" />}>
             Close
           </DialogClose>
         </DialogFooter>
