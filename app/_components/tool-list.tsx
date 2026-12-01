@@ -1,8 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 
 import { ToolCard } from "@/app/_components/tool-card";
+import { ToolForm } from "@/app/_components/tool-form";
+import { Button } from "@/components/ui/button";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
 import {
   Empty,
   EmptyDescription,
@@ -15,6 +26,7 @@ import { api } from "@/convex/_generated/api";
 export function ToolList() {
   const tools = useQuery(api.tools.listAll);
   const { isAuthenticated } = useConvexAuth();
+  const [formOpen, setFormOpen] = useState(false);
 
   if (tools === undefined) {
     return (
@@ -26,36 +38,55 @@ export function ToolList() {
     );
   }
 
-  if (tools.length === 0) {
-    return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyTitle>No tools listed yet</EmptyTitle>
-          <EmptyDescription>
-            Be the first neighbour to list a tool others can borrow.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {tools.map((tool) => (
-        <ToolCard
-          key={tool._id}
-          tool={{
-            name: tool.name,
-            category: tool.category,
-            availability: tool.availability,
-            condition: tool.condition,
-            description: tool.description,
-            neighborhood: tool.neighborhood,
-            ownerName: tool.ownerName,
-          }}
-          canBorrow={isAuthenticated}
-        />
-      ))}
+    <div className="flex flex-col gap-6">
+      <div className="flex justify-end">
+        <Drawer open={formOpen} onOpenChange={setFormOpen}>
+          <DrawerTrigger render={<Button variant="signal" className="min-h-11" />}>
+            Add a tool
+          </DrawerTrigger>
+          <DrawerContent>
+            <DrawerHeader>
+              <DrawerTitle>Add a tool</DrawerTitle>
+              <DrawerDescription>
+                List something you are happy to share with neighbours.
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="px-4 py-4">
+              <ToolForm onDone={() => setFormOpen(false)} />
+            </div>
+          </DrawerContent>
+        </Drawer>
+      </div>
+
+      {tools.length === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyTitle>No tools listed yet</EmptyTitle>
+            <EmptyDescription>
+              Be the first neighbour to list a tool others can borrow.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {tools.map((tool) => (
+            <ToolCard
+              key={tool._id}
+              tool={{
+                name: tool.name,
+                category: tool.category,
+                availability: tool.availability,
+                condition: tool.condition,
+                description: tool.description,
+                neighborhood: tool.neighborhood,
+                ownerName: tool.ownerName,
+              }}
+              canBorrow={isAuthenticated}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
