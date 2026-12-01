@@ -1,0 +1,182 @@
+{
+  "name": "LendLoop — Request notification",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "lendloop-request-webhook",
+      "name": "Convex webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst headers = $json.headers || {};\nconst bodyText = JSON.stringify($json.body || {});\nconst timestamp = headers['x-lendloop-timestamp'];\nconst provided = (headers['x-lendloop-signature'] || '').replace(/^sha256=/, '');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!timestamp || !provided || !secret) throw new Error('Missing signature material');\nconst elapsed = Math.abs(Date.now() - Number(timestamp));\nif (!Number.isFinite(Number(timestamp)) || elapsed > 5 * 60_000) throw new Error('Stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(`${timestamp}.${bodyText}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(provided);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid signature');\nconst event = $json.body;\nconst eventId = String(event.eventId || '');\nconst loanId = String(event.loanId || '');\nconst kind = String(event.kind || 'request');\nconst audience = String(event.audience || 'owner');\nif (!eventId || !loanId) throw new Error('Invalid event');\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=${encodeURIComponent(audience)}`;\nconst recipientPayload = `${loanId}.${audience}`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind, audience,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` }\n} }];"
+      },
+      "id": "lendloop-request-verify",
+      "name": "Verify and sign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $json.claimHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $json.claimHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claimBody }}",
+        "options": {}
+      },
+      "id": "lendloop-request-claim",
+      "name": "Claim event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "combinator": "and",
+          "rules": [
+            { "id": "claimed", "type": "boolean", "operator": "true", "leftValue": "={{ $json.claimed }}", "rightValue": "" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-request-if",
+      "name": "Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/recipient?{{ $('Verify and sign').item.json.recipientQuery }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Verify and sign').item.json.recipientHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Verify and sign').item.json.recipientHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-request-recipient",
+      "name": "Resolve recipient",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.clerk.com/v1/users/{{ $json.clerkId }}",
+        "authentication": "genericHeaderAuth",
+        "options": {}
+      },
+      "id": "lendloop-request-clerk",
+      "name": "Clerk user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": { "httpHeaderAuth": { "name": "Clerk API" } },
+      "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.LENDLOOP_FROM_EMAIL}}",
+        "toEmail": "={{ $json.email_addresses?.[0]?.email_address }}",
+        "subject": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'LendLoop approved: ' : $('Resolve recipient').item.json.status === 'refused' ? 'LendLoop declined: ' : 'LendLoop request: ' }}{{ $('Resolve recipient').item.json.toolName }}",
+        "text": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'Your LendLoop borrow request has been approved.' : $('Resolve recipient').item.json.status === 'refused' ? 'Your LendLoop borrow request was declined.' : 'A LendLoop borrow request is waiting for you.' }} Tool: {{ $('Resolve recipient').item.json.toolName }}. Dates: {{ new Date($('Resolve recipient').item.json.startAt).toISOString().slice(0, 10) }} to {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}.",
+        "options": {}
+      },
+      "id": "lendloop-request-email",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": { "smtp": { "name": "LendLoop SMTP" } },
+      "position": [1320, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Verify and sign').item.json.writeHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Verify and sign').item.json.writeHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Verify and sign').item.json.writeBody }}",
+        "options": {}
+      },
+      "id": "lendloop-request-writeback",
+      "name": "Write back sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [1540, 0]
+    },
+    {
+      "parameters": {},
+      "id": "lendloop-request-skip",
+      "name": "Replay ignored",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [880, 220]
+    }
+  ],
+  "connections": {
+    "Convex webhook": { "main": [[{ "node": "Verify and sign", "type": "main", "index": 0 }]] },
+    "Verify and sign": { "main": [[{ "node": "Claim event", "type": "main", "index": 0 }]] },
+    "Claim event": { "main": [[{ "node": "Claimed?", "type": "main", "index": 0 }]] },
+    "Claimed?": {
+      "main": [
+        [{ "node": "Resolve recipient", "type": "main", "index": 0 }],
+        [{ "node": "Replay ignored", "type": "main", "index": 0 }]
+      ]
+    },
+    "Resolve recipient": { "main": [[{ "node": "Clerk user", "type": "main", "index": 0 }]] },
+    "Clerk user": { "main": [[{ "node": "Send email", "type": "main", "index": 0 }]] },
+    "Send email": { "main": [[{ "node": "Write back sent", "type": "main", "index": 0 }]] }
+  }
+}

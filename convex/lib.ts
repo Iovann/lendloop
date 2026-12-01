@@ -57,6 +57,13 @@ export function validRange(startAt: number, endAt: number): boolean {
   );
 }
 
+export async function signPayload(
+  payload: string,
+  secret: string,
+): Promise<string> {
+  return await signature(payload, secret);
+}
+
 async function signature(payload: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",

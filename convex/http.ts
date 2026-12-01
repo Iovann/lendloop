@@ -61,6 +61,72 @@ http.route({
 });
 
 http.route({
+  path: "/automation/claim",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const secret = env.AUTOMATION_HMAC_SECRET;
+    if (!secret) return new Response("Misconfigured", { status: 500 });
+    const body = await request.text();
+    if (!(await verifyWebhook(request, secret, body, Date.now()))) {
+      return new Response("Invalid signature", { status: 401 });
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(body);
+    } catch {
+      return new Response("Invalid body", { status: 400 });
+    }
+    if (typeof raw !== "object" || raw === null) {
+      return new Response("Invalid body", { status: 400 });
+    }
+    const value = raw as Record<string, unknown>;
+    const { eventId, kind, loanId } = value;
+    if (
+      typeof eventId !== "string" ||
+      typeof loanId !== "string" ||
+      (kind !== "request" && kind !== "reminder")
+    ) {
+      return new Response("Invalid body", { status: 400 });
+    }
+    const claimed = await ctx.runMutation(internal.automation.claimEvent, {
+      eventId,
+      kind,
+      loanId: loanId as Id<"loans">,
+    });
+    return new Response(JSON.stringify({ claimed }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }),
+});
+
+http.route({
+  path: "/automation/recipient",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const secret = env.AUTOMATION_HMAC_SECRET;
+    if (!secret) return new Response("Misconfigured", { status: 500 });
+    const url = new URL(request.url);
+    const loanId = url.searchParams.get("loanId");
+    const audience = url.searchParams.get("audience");
+    if (!loanId || (audience !== "owner" && audience !== "borrower")) {
+      return new Response("Invalid query", { status: 400 });
+    }
+    const body = `${loanId}.${audience}`;
+    if (!(await verifyWebhook(request, secret, body, Date.now()))) {
+      return new Response("Invalid signature", { status: 401 });
+    }
+    const recipient = await ctx.runQuery(
+      internal.automation.recipientForLoan,
+      { loanId: loanId as Id<"loans">, audience },
+    );
+    return new Response(JSON.stringify(recipient), {
+      headers: { "content-type": "application/json" },
+    });
+  }),
+});
+
+http.route({
   path: "/automation/overdue",
   method: "GET",
   handler: httpAction(async (ctx, request) => {

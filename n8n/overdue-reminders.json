@@ -1,0 +1,228 @@
+{
+  "name": "LendLoop — Overdue reminders",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 7 * * *" }]
+        }
+      },
+      "id": "lendloop-overdue-cron",
+      "name": "Daily 07:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!secret) throw new Error('Missing automation secret');\nconst timestamp = String(Date.now());\nconst signature = `sha256=${crypto.createHmac('sha256', secret).update(`${timestamp}.overdue`).digest('hex')}`;\nreturn [{ json: { timestamp, signature } }];"
+      },
+      "id": "lendloop-overdue-sign",
+      "name": "Sign cron request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/overdue",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-lendloop-timestamp", "value": "={{ $json.timestamp }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-overdue-fetch",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "loans",
+        "options": {}
+      },
+      "id": "lendloop-overdue-split",
+      "name": "One loan per item",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nconst loan = $json;\nconst loanId = String(loan.loanId || '');\nif (!loanId) throw new Error('Missing loan id');\nconst day = new Date().toISOString().slice(0, 10);\nconst eventId = `overdue:${loanId}:${day}`;\nconst kind = 'reminder';\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=borrower`;\nconst recipientPayload = `${loanId}.borrower`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` }\n} }];"
+      },
+      "id": "lendloop-overdue-build",
+      "name": "Build reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $json.claimHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $json.claimHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claimBody }}",
+        "options": {}
+      },
+      "id": "lendloop-overdue-claim",
+      "name": "Claim event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "combinator": "and",
+          "rules": [
+            { "id": "claimed", "type": "boolean", "operator": "true", "leftValue": "={{ $json.claimed }}", "rightValue": "" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-overdue-if",
+      "name": "Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/recipient?{{ $('Build reminder').item.json.recipientQuery }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Build reminder').item.json.recipientHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Build reminder').item.json.recipientHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-overdue-recipient",
+      "name": "Resolve recipient",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [1540, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.clerk.com/v1/users/{{ $json.clerkId }}",
+        "authentication": "genericHeaderAuth",
+        "options": {}
+      },
+      "id": "lendloop-overdue-clerk",
+      "name": "Clerk user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": { "httpHeaderAuth": { "name": "Clerk API" } },
+      "position": [1760, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.LENDLOOP_FROM_EMAIL}}",
+        "toEmail": "={{ $json.email_addresses?.[0]?.email_address }}",
+        "subject": "=LendLoop reminder: {{ $('Resolve recipient').item.json.toolName }}",
+        "text": "=Your loan of {{ $('Resolve recipient').item.json.toolName }} was due on {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}. Please return it or contact the owner.",
+        "options": {}
+      },
+      "id": "lendloop-overdue-email",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": { "smtp": { "name": "LendLoop SMTP" } },
+      "position": [1980, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Build reminder').item.json.writeHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Build reminder').item.json.writeHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Build reminder').item.json.writeBody }}",
+        "options": {}
+      },
+      "id": "lendloop-overdue-writeback",
+      "name": "Write back sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [2200, 0]
+    },
+    {
+      "parameters": {},
+      "id": "lendloop-overdue-skip",
+      "name": "Already sent today",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1540, 220]
+    }
+  ],
+  "connections": {
+    "Daily 07:00 UTC": { "main": [[{ "node": "Sign cron request", "type": "main", "index": 0 }]] },
+    "Sign cron request": { "main": [[{ "node": "Fetch overdue loans", "type": "main", "index": 0 }]] },
+    "Fetch overdue loans": { "main": [[{ "node": "One loan per item", "type": "main", "index": 0 }]] },
+    "One loan per item": { "main": [[{ "node": "Build reminder", "type": "main", "index": 0 }]] },
+    "Build reminder": { "main": [[{ "node": "Claim event", "type": "main", "index": 0 }]] },
+    "Claim event": { "main": [[{ "node": "Claimed?", "type": "main", "index": 0 }]] },
+    "Claimed?": {
+      "main": [
+        [{ "node": "Resolve recipient", "type": "main", "index": 0 }],
+        [{ "node": "Already sent today", "type": "main", "index": 0 }]
+      ]
+    },
+    "Resolve recipient": { "main": [[{ "node": "Clerk user", "type": "main", "index": 0 }]] },
+    "Clerk user": { "main": [[{ "node": "Send email", "type": "main", "index": 0 }]] },
+    "Send email": { "main": [[{ "node": "Write back sent", "type": "main", "index": 0 }]] }
+  }
+}

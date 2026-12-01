@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import { verifyWebhook } from "./lib";
@@ -278,5 +278,278 @@ describe("automation write-back", () => {
       ctx.db.query("automationEvents").collect(),
     );
     expect(events).toHaveLength(1);
+  });
+
+  test("claim rejects a replay before any notification", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    const loanId = await t.run(async (ctx) =>
+      ctx.db.insert("loans", {
+        toolId: await ctx.db.insert("tools", {
+          ...toolFields,
+          ownerId,
+          availability: "available",
+        }),
+        ownerId,
+        borrowerId: ownerId,
+        startAt: 1,
+        endAt: 2,
+        status: "approved",
+      }),
+    );
+
+    const claim = {
+      eventId: "request-42",
+      kind: "request" as const,
+      loanId,
+    };
+    expect(await t.mutation(internal.automation.claimEvent, claim)).toBe(true);
+    expect(await t.mutation(internal.automation.claimEvent, claim)).toBe(false);
+
+    await t.mutation(internal.automation.recordEvent, {
+      ...claim,
+      status: "sent",
+      sentAt: 1000,
+    });
+    const events = await t.run((ctx) =>
+      ctx.db.query("automationEvents").collect(),
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0].status).toBe("sent");
+  });
+
+  test("activityForLoan enforces actor RBAC and forMe surfaces overdue and activity", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    const borrowerId = await seedUser(t, "borrower");
+    await seedUser(t, "stranger");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "lent_out",
+      }),
+    );
+    const loanId = await t.run((ctx) =>
+      ctx.db.insert("loans", {
+        toolId,
+        ownerId,
+        borrowerId,
+        startAt: 1,
+        endAt: 2,
+        status: "approved",
+      }),
+    );
+    await t.mutation(internal.automation.recordEvent, {
+      eventId: "overdue:test:1",
+      kind: "reminder",
+      loanId,
+      status: "sent",
+      sentAt: 5000,
+    });
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asBorrower = t.withIdentity({ subject: "borrower" });
+    const asStranger = t.withIdentity({ subject: "stranger" });
+
+    expect(
+      await asOwner.query(api.automation.activityForLoan, { loanId }),
+    ).toMatchObject({ eventId: "overdue:test:1", status: "sent" });
+    expect(
+      await asBorrower.query(api.automation.activityForLoan, { loanId }),
+    ).toMatchObject({ eventId: "overdue:test:1", status: "sent" });
+    await expect(
+      asStranger.query(api.automation.activityForLoan, { loanId }),
+    ).rejects.toThrowError("Forbidden");
+
+    const rows = await asBorrower.query(api.loans.forMe, {
+      paginationOpts: { numItems: 10, cursor: null },
+      isOwner: false,
+    });
+    expect(rows.page[0]).toMatchObject({
+      isOverdue: true,
+      lastAutomation: {
+        kind: "reminder",
+        status: "sent",
+        at: 5000,
+      },
+    });
+  });
+});
+
+describe("automation HTTP actions", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function signPayload(payload: string, secret: string, timestamp: string) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const bytes = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(`${timestamp}.${payload}`),
+    );
+    return Array.from(new Uint8Array(bytes))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  test("claim, recipient, overdue, and event routes enforce HMAC and idempotence", async () => {
+    const secret = "shared-secret";
+    vi.stubEnv("AUTOMATION_HMAC_SECRET", secret);
+
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    const borrowerId = await seedUser(t, "borrower");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "lent_out",
+      }),
+    );
+    const overdueLoanId = await t.run((ctx) =>
+      ctx.db.insert("loans", {
+        toolId,
+        ownerId,
+        borrowerId,
+        startAt: 1,
+        endAt: Date.now() - 60_000,
+        status: "approved",
+      }),
+    );
+    await t.run((ctx) =>
+      ctx.db.insert("loans", {
+        toolId,
+        ownerId,
+        borrowerId,
+        startAt: Date.now(),
+        endAt: Date.now() + 86_400_000,
+        status: "approved",
+      }),
+    );
+
+    const now = String(Date.now());
+
+    // 1. /automation/overdue rejects invalid HMAC and lists only overdue loans
+    const badOverdue = await t.fetch("/automation/overdue", {
+      headers: {
+        "x-lendloop-timestamp": now,
+        "x-lendloop-signature": "sha256=bad",
+      },
+    });
+    expect(badOverdue.status).toBe(401);
+
+    const overdueSig = await signPayload("overdue", secret, now);
+    const okOverdue = await t.fetch("/automation/overdue", {
+      headers: {
+        "x-lendloop-timestamp": now,
+        "x-lendloop-signature": `sha256=${overdueSig}`,
+      },
+    });
+    expect(okOverdue.status).toBe(200);
+    const overdueJson = (await okOverdue.json()) as { loans: Array<{ loanId: string }> };
+    expect(overdueJson.loans).toHaveLength(1);
+    expect(overdueJson.loans[0].loanId).toBe(overdueLoanId);
+
+    // 2. /automation/claim returns { claimed: true } once, then { claimed: false } on replay
+    const claimBody = JSON.stringify({
+      eventId: `overdue:${overdueLoanId}:2026-12-01`,
+      kind: "reminder",
+      loanId: overdueLoanId,
+    });
+    const claimSig = await signPayload(claimBody, secret, now);
+    const firstClaim = await t.fetch("/automation/claim", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lendloop-timestamp": now,
+        "x-lendloop-signature": `sha256=${claimSig}`,
+      },
+      body: claimBody,
+    });
+    expect(firstClaim.status).toBe(200);
+    expect(await firstClaim.json()).toEqual({ claimed: true });
+
+    const replayClaim = await t.fetch("/automation/claim", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lendloop-timestamp": now,
+        "x-lendloop-signature": `sha256=${claimSig}`,
+      },
+      body: claimBody,
+    });
+    expect(replayClaim.status).toBe(200);
+    expect(await replayClaim.json()).toEqual({ claimed: false });
+
+    // 3. /automation/recipient verifies `${loanId}.${audience}` and returns no email
+    const wrongRecipientSig = await signPayload(
+      `loanId=${overdueLoanId}&audience=borrower`,
+      secret,
+      now,
+    );
+    const rejectedRecipient = await t.fetch(
+      `/automation/recipient?loanId=${overdueLoanId}&audience=borrower`,
+      {
+        headers: {
+          "x-lendloop-timestamp": now,
+          "x-lendloop-signature": `sha256=${wrongRecipientSig}`,
+        },
+      },
+    );
+    expect(rejectedRecipient.status).toBe(401);
+
+    const recipientSig = await signPayload(`${overdueLoanId}.borrower`, secret, now);
+    const okRecipient = await t.fetch(
+      `/automation/recipient?loanId=${overdueLoanId}&audience=borrower`,
+      {
+        headers: {
+          "x-lendloop-timestamp": now,
+          "x-lendloop-signature": `sha256=${recipientSig}`,
+        },
+      },
+    );
+    expect(okRecipient.status).toBe(200);
+    const recipientJson = (await okRecipient.json()) as Record<string, unknown>;
+    expect(recipientJson).toMatchObject({
+      clerkId: "borrower",
+      toolName: toolFields.name,
+      status: "approved",
+    });
+    expect("email" in recipientJson).toBe(false);
+
+    // 4. /automation/event updates the claimed document idempotently
+    const eventBody = JSON.stringify({
+      eventId: `overdue:${overdueLoanId}:2026-12-01`,
+      kind: "reminder",
+      loanId: overdueLoanId,
+      status: "sent",
+      sentAt: 123456,
+    });
+    const eventSig = await signPayload(eventBody, secret, now);
+    const okEvent = await t.fetch("/automation/event", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lendloop-timestamp": now,
+        "x-lendloop-signature": `sha256=${eventSig}`,
+      },
+      body: eventBody,
+    });
+    expect(okEvent.status).toBe(204);
+
+    const stored = await t.run((ctx) =>
+      ctx.db.query("automationEvents").collect(),
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0].status).toBe("sent");
+    expect(stored[0].sentAt).toBe(123456);
   });
 });

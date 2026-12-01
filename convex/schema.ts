@@ -60,7 +60,13 @@ export default defineSchema({
     eventId: v.string(),
     kind: v.union(v.literal("request"), v.literal("reminder")),
     loanId: v.id("loans"),
-    status: v.union(v.literal("sent"), v.literal("failed")),
+    status: v.union(
+      v.literal("processing"),
+      v.literal("sent"),
+      v.literal("failed"),
+    ),
     sentAt: v.optional(v.number()),
-  }).index("by_event_id", ["eventId"]),
+  })
+    .index("by_event_id", ["eventId"])
+    .index("by_loan", ["loanId"]),
 });

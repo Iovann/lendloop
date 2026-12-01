@@ -1,0 +1,89 @@
+{
+  "name": "LendLoop — Error workflow",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "lendloop-error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst execution = $json.execution || {};\nconst custom = execution.customData || {};\nconst eventId = String(custom.eventId || execution.id || 'unknown');\nconst loanId = String(custom.loanId || '');\nconst kind = String(custom.kind || 'request');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!secret) throw new Error('Missing automation secret');\nconsole.log('LendLoop automation failed', { workflowId: $json.workflow?.id, nodeName: $json.error?.node?.name, eventId });\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'failed', sentAt: Date.now() });\nconst timestamp = String(Date.now());\nconst signature = `sha256=${crypto.createHmac('sha256', secret).update(`${timestamp}.${writeBody}`).digest('hex')}`;\nreturn [{ json: { eventId, loanId, writeBody, timestamp, signature } }];"
+      },
+      "id": "lendloop-error-build",
+      "name": "Build failed event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "combinator": "and",
+          "rules": [
+            { "id": "has-loan", "type": "string", "operator": "notEmpty", "leftValue": "={{ $json.loanId }}", "rightValue": "" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lendloop-error-if",
+      "name": "Has loan id?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $json.timestamp }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.writeBody }}",
+        "options": {}
+      },
+      "id": "lendloop-error-writeback",
+      "name": "Write back failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {},
+      "id": "lendloop-error-skip",
+      "name": "No loan context",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [660, 220]
+    }
+  ],
+  "connections": {
+    "Error Trigger": { "main": [[{ "node": "Build failed event", "type": "main", "index": 0 }]] },
+    "Build failed event": { "main": [[{ "node": "Has loan id?", "type": "main", "index": 0 }]] },
+    "Has loan id?": {
+      "main": [
+        [{ "node": "Write back failed", "type": "main", "index": 0 }],
+        [{ "node": "No loan context", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

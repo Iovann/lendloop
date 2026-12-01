@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 
+import { AutomationActivity } from "@/app/_components/automation-activity";
 import {
   ListSkeleton,
   LoadMoreButton,
@@ -19,22 +20,31 @@ import { FieldError } from "@/components/ui/field";
 import { api } from "@/convex/_generated/api";
 
 type LoanStatusValue = "pending" | "approved" | "refused" | "returned";
+type DisplayLoanStatus = LoanStatusValue | "overdue";
 
-const statusMeta: Record<LoanStatusValue, { label: string; className: string }> = {
-  pending: { label: "PENDING", className: "border-foreground text-foreground" },
-  approved: { label: "APPROVED", className: "border-patina text-patina" },
-  refused: { label: "REFUSED", className: "border-rust text-rust" },
+const statusMeta: Record<DisplayLoanStatus, { label: string; className: string }> = {
+  pending: { label: "PENDING", className: "border-solid border-foreground text-foreground" },
+  approved: { label: "APPROVED", className: "border-solid border-patina text-patina" },
+  overdue: { label: "OVERDUE", className: "border-dashed border-rust text-rust" },
+  refused: { label: "REFUSED", className: "border-dotted border-rust text-rust" },
   returned: {
     label: "RETURNED",
-    className: "border-muted-foreground text-muted-foreground",
+    className: "border-solid border-muted-foreground text-muted-foreground",
   },
 };
 
-function LoanStatus({ status }: { status: LoanStatusValue }) {
-  const meta = statusMeta[status];
+function LoanStatus({
+  status,
+  isOverdue,
+}: {
+  status: LoanStatusValue;
+  isOverdue?: boolean;
+}) {
+  const displayStatus: DisplayLoanStatus = isOverdue ? "overdue" : status;
+  const meta = statusMeta[displayStatus];
   return (
     <span
-      className={`inline-flex border-b-2 border-solid pb-1 font-mono text-xs font-medium uppercase tracking-[0.18em] ${meta.className}`}
+      className={`inline-flex border-b-2 pb-1 font-mono text-xs font-medium uppercase tracking-[0.18em] ${meta.className}`}
     >
       {meta.label}
     </span>
@@ -98,13 +108,14 @@ export function LoanList({ mode }: { mode: "incoming" | "borrowed" }) {
                   ? `Requested by ${loan.counterpartName}`
                   : `Lent by ${loan.counterpartName}`}
               </p>
-              <p className="mt-2 font-mono text-xs text-muted-foreground">
+              <p className="mt-2 font-mono text-xs tabular-nums text-muted-foreground">
                 {utcDate(loan.startAt)} → {utcDate(loan.endAt)}
               </p>
+              <AutomationActivity activity={loan.lastAutomation} />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <LoanStatus status={loan.status} />
+              <LoanStatus status={loan.status} isOverdue={loan.isOverdue} />
               {mode === "incoming" && loan.status === "pending" && (
                 <>
                   <Button

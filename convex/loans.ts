@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import {
   assertLoanActor,
@@ -35,7 +36,7 @@ export const create = mutation({
     );
     if (overlap) throw new Error("Dates unavailable");
 
-    return await ctx.db.insert("loans", {
+    const loanId = await ctx.db.insert("loans", {
       toolId: args.toolId,
       ownerId: tool.ownerId,
       borrowerId: user._id,
@@ -43,6 +44,12 @@ export const create = mutation({
       endAt: args.endAt,
       status: "pending",
     });
+    await ctx.scheduler.runAfter(0, internal.automation.dispatchRequestEvent, {
+      eventId: `${loanId}:requested`,
+      loanId,
+      audience: "owner",
+    });
+    return loanId;
   },
 });
 
@@ -62,6 +69,11 @@ export const respond = mutation({
     if (args.decision === "approved") {
       await ctx.db.patch(loan.toolId, { availability: "lent_out" });
     }
+    await ctx.scheduler.runAfter(0, internal.automation.dispatchRequestEvent, {
+      eventId: `${args.loanId}:${args.decision}`,
+      loanId: args.loanId,
+      audience: "borrower",
+    });
     return null;
   },
 });
@@ -117,13 +129,20 @@ export const forMe = query({
           .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
           .paginate(args.paginationOpts);
 
+    const now = Date.now();
     return {
       ...result,
       page: await Promise.all(
         result.page.map(async (loan) => {
-          const tool = await ctx.db.get(loan.toolId);
-          const counterpartId = args.isOwner ? loan.borrowerId : loan.ownerId;
-          const counterpart = await ctx.db.get(counterpartId);
+          const [tool, counterpart, lastEvent] = await Promise.all([
+            ctx.db.get(loan.toolId),
+            ctx.db.get(args.isOwner ? loan.borrowerId : loan.ownerId),
+            ctx.db
+              .query("automationEvents")
+              .withIndex("by_loan", (q) => q.eq("loanId", loan._id))
+              .order("desc")
+              .first(),
+          ]);
           return {
             _id: loan._id,
             toolId: loan.toolId,
@@ -133,6 +152,14 @@ export const forMe = query({
             endAt: loan.endAt,
             status: loan.status,
             isOwner: args.isOwner,
+            isOverdue: isOverdue(loan, now),
+            lastAutomation: lastEvent
+              ? {
+                  kind: lastEvent.kind,
+                  status: lastEvent.status,
+                  at: lastEvent.sentAt ?? lastEvent._creationTime,
+                }
+              : null,
           };
         }),
       ),
