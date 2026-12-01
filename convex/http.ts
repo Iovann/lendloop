@@ -1,7 +1,7 @@
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { httpAction } from "./_generated/server";
+import { env, httpAction } from "./_generated/server";
 import { verifyWebhook } from "./lib";
 
 const http = httpRouter();
@@ -35,7 +35,7 @@ http.route({
   path: "/automation/event",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const secret = process.env.AUTOMATION_HMAC_SECRET;
+    const secret = env.AUTOMATION_HMAC_SECRET;
     if (!secret) return new Response("Misconfigured", { status: 500 });
     const body = await request.text();
     if (!(await verifyWebhook(request, secret, body, Date.now()))) {
@@ -64,7 +64,7 @@ http.route({
   path: "/automation/overdue",
   method: "GET",
   handler: httpAction(async (ctx, request) => {
-    const secret = process.env.AUTOMATION_HMAC_SECRET;
+    const secret = env.AUTOMATION_HMAC_SECRET;
     if (!secret) return new Response("Misconfigured", { status: 500 });
     if (!(await verifyWebhook(request, secret, "overdue", Date.now()))) {
       return new Response("Invalid signature", { status: 401 });

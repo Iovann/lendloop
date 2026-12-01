@@ -15,6 +15,8 @@ import {
   componentsGeneric,
 } from "convex/server";
 
+export const env = process.env;
+
 export const query = queryGeneric;
 export const internalQuery = internalQueryGeneric;
 export const mutation = mutationGeneric;

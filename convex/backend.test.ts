@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 
 import { api, internal } from "./_generated/api";
+import { verifyWebhook } from "./lib";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -112,6 +113,65 @@ describe("loans", () => {
       asStranger.mutation(api.loans.respond, { loanId, decision: "refused" }),
     ).rejects.toThrowError("Unauthorized");
     expect(borrowerId).toBeDefined();
+  });
+});
+
+describe("admin bootstrap", () => {
+  test("first admin can be promoted once, then role changes require admin", async () => {
+    const t = convexTest(schema, modules);
+    const first = await seedUser(t, "first");
+    const second = await seedUser(t, "second");
+
+    await t.mutation(internal.users.bootstrapAdmin, { clerkId: "first" });
+    const promoted = await t.run((ctx) => ctx.db.get(first));
+    expect(promoted?.role).toBe("admin");
+    await expect(
+      t.mutation(internal.users.bootstrapAdmin, { clerkId: "second" }),
+    ).rejects.toThrowError("Admin already exists");
+
+    const asUser = t.withIdentity({ subject: "second" });
+    await expect(
+      asUser.mutation(api.users.setRole, { userId: second, role: "admin" }),
+    ).rejects.toThrowError("Forbidden");
+  });
+});
+
+describe("webhook signature", () => {
+  async function sign(body: string, secret: string, timestamp: string) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const bytes = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(`${timestamp}.${body}`),
+    );
+    return Array.from(new Uint8Array(bytes))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  test("accepts a fresh signature and rejects a wrong secret or stale timestamp", async () => {
+    const now = 1_800_000_000_000;
+    const timestamp = String(now);
+    const body = '{"eventId":"e1"}';
+    const signature = await sign(body, "shared-secret", timestamp);
+    const request = new Request("https://example.com/automation/event", {
+      headers: {
+        "x-lendloop-timestamp": timestamp,
+        "x-lendloop-signature": `sha256=${signature}`,
+      },
+    });
+
+    expect(await verifyWebhook(request, "shared-secret", body, now)).toBe(true);
+    expect(await verifyWebhook(request, "other-secret", body, now)).toBe(false);
+    expect(
+      await verifyWebhook(request, "shared-secret", body, now + 6 * 60_000),
+    ).toBe(false);
   });
 });
 

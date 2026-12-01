@@ -17,6 +17,15 @@ import {
 } from "convex/server";
 import type { DataModel } from "./dataModel.js";
 
+type Env = {
+  readonly CONVEX_CLOUD_URL: string;
+  readonly CONVEX_SITE_URL: string;
+  readonly CLERK_JWT_ISSUER_DOMAIN: string;
+  readonly AUTOMATION_HMAC_SECRET: string;
+};
+
+export declare const env: Env;
+
 export declare const query: QueryBuilder<DataModel, "public">;
 export declare const internalQuery: QueryBuilder<DataModel, "internal">;
 export declare const mutation: MutationBuilder<DataModel, "public">;

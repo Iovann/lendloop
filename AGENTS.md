@@ -33,6 +33,21 @@ missing, create it before relying on the pointer. Secret values are never in the
 7. **UTC everywhere.** Store loan dates as epoch milliseconds in UTC; one helper defines "overdue"
    for the cron query, the UI, and the reminders workflow.
 
+## Auth wiring (Clerk ↔ Convex)
+
+`convex/auth.config.ts` and `convex/convex.config.ts` are what make `ctx.auth.getUserIdentity()`
+work. Without the Clerk issuer domain set on the Convex deployment, every protected function sees
+`null` and fails closed. Sync both configs with `npx convex dev` / `npx convex deploy`.
+
+On Next.js 16 the Clerk middleware file is `proxy.ts`, not `middleware.ts`. `ClerkProvider` sits
+inside `<body>`; `ConvexProviderWithClerk` sits in the client component `app/providers.tsx`. Gate UI
+with Convex's `Authenticated` / `useConvexAuth()`, which wait for token validation; Clerk's
+`useAuth()` alone can render too early. With `cacheComponents: true`, wrap any Server Component that
+reads auth in `<Suspense>`.
+
+Server-side reads use `fetchQuery` / `fetchMutation` from `convex/nextjs` with the Clerk token;
+without it the same RBAC checks fail. Prefer Convex subscriptions for reactive views.
+
 ## Workflow for any non-trivial change
 
 1. Restate the requested behavior and the affected domain objects in one sentence.
