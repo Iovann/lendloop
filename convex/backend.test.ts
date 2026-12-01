@@ -5,7 +5,16 @@ import { api, internal } from "./_generated/api";
 import { verifyWebhook } from "./lib";
 import schema from "./schema";
 
-const modules = import.meta.glob("./**/*.ts");
+const modules = {
+  "./_generated/api.js": () => import("./_generated/api"),
+  "./_generated/server.js": () => import("./_generated/server"),
+  "./automation.ts": () => import("./automation"),
+  "./http.ts": () => import("./http"),
+  "./lib.ts": () => import("./lib"),
+  "./loans.ts": () => import("./loans"),
+  "./tools.ts": () => import("./tools"),
+  "./users.ts": () => import("./users"),
+};
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
