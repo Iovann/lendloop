@@ -41,6 +41,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# convex local temp directory (must live on the project filesystem)
+/.convex-tmp/
+
 # locally installed external skills (not part of the project source)
 /.agents/
 /.opencode/skills/impeccable/
