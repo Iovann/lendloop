@@ -88,6 +88,15 @@ Reach for these before building another variant: `ToolCard` (full `Card` composi
 for the "Reminder sent 2 days ago" note. Run `npx shadcn@latest docs <component>` before writing each
 one and follow the `shadcn` skill's composition rules (groups, titles on overlays, form fields, icons).
 
+## External design skills
+
+`lendloop-ui`, `DESIGN.md` and `PRODUCT.md` are the authority. Impeccable (`audit`, `polish`, `critique`,
+`document`, and its mechanical detector) and `design-taste-frontend` (browser checks at 1440/768/390)
+are checks and references, not directions. Do not run Impeccable `new-work`, `bolder`, `overdrive`,
+`generate` or the Taste Skill's marketing-site house rules on LendLoop screens without an explicit
+redesign request. No external skill may introduce a token, icon set, library, or shadow that is not
+already in `app/globals.css`, `components/ui/`, or `package.json`.
+
 ## Acceptance criterion
 
 Before calling a screen done: keyboard path complete, focus visible, inputs labelled, status readable

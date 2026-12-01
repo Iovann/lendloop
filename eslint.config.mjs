@@ -13,6 +13,9 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "convex/_generated/**",
+    ".agents/**",
+    ".opencode/skills/**",
+    ".claude/**",
   ]),
   {
     files: ["app/**/*.{ts,tsx}"],

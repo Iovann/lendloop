@@ -1,36 +1,91 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LendLoop
 
-## Getting Started
+**Borrow what you need. Lend what you don't.**
 
-First, run the development server:
+Next.js App Router + TypeScript, Clerk authentication, Convex backend, n8n automations. The public
+catalogue is read-only and anonymous; every write is authorized server-side in Convex.
+
+## Local setup
+
+Requirements: Node 22, pnpm, a Clerk application, a Convex deployment, Docker for local n8n.
+
+1. `pnpm install`
+2. Copy `.env.example` to `.env.local` and fill in the Clerk keys. `NEXT_PUBLIC_CONVEX_URL` is written
+   by the Convex CLI.
+3. Activate the Convex integration in the Clerk dashboard, then run `npx convex dev`. Set the
+   deployment-side variables (they are not read by Next.js):
+
+   ```bash
+   npx convex env set CLERK_JWT_ISSUER_DOMAIN <your-clerk-frontend-api-url>
+   npx convex env set AUTOMATION_HMAC_SECRET <shared-secret>
+   ```
+
+4. `pnpm dev`
+
+Two failure modes worth knowing: without the Clerk publishable key the app cannot start, and without
+`CLERK_JWT_ISSUER_DOMAIN` on the Convex deployment `ctx.auth.getUserIdentity()` is always `null`, so
+every protected function fails closed.
+
+## Environment
+
+- Next.js reads variables only through `lib/env.ts` (`publicEnv` / `serverEnv`).
+- Convex uses the typed `env` from `convex/_generated/server`, declared in `convex/convex.config.ts`,
+  with values set per deployment via `npx convex env set`.
+- n8n keeps secrets in credentials; exported workflow JSON contains no secret values.
+
+See `convex/.env.example` for the deployment-side variable names.
+
+## Architecture
+
+- `app/(public)/` — anonymous catalogue. Its Convex query projects `{ name, category }` only.
+- `app/(app)/` — authenticated surfaces, gated by Clerk's `proxy.ts` middleware.
+- `components/ui/` — shadcn primitives copied into the repo as source; `app/_components/` — domain
+  components that compose them.
+- `convex/` — schema, queries, mutations, internal functions, and HTTP actions for n8n.
+- `n8n/` — workflow exports and Docker setup.
+
+Client components subscribe with Convex hooks and call mutations directly. Server Components can read
+with `fetchQuery` from `convex/nextjs`, but must pass the Clerk token or the same RBAC checks will
+reject them. UI checks are cosmetic; Convex is the authority.
+
+## Security and data minimization
+
+- Every public write reloads its target and checks the caller: `requireUser`, `requireAdmin`,
+  `assertToolOwner`, `assertLoanActor`.
+- The public projection carries no owner, email, or loan history.
+- Automation write-backs are verified with HMAC, a five-minute timestamp window, and replay rejection.
+  The write-back patches on a stable `eventId`, so a retry updates one document instead of creating a
+  second reminder.
+- The overdue endpoint returns borrower Clerk IDs, not email addresses. Recipient resolution belongs
+  in n8n, under a credential.
+- Loan dates are epoch milliseconds in UTC; one helper defines "overdue" for the cron query and the UI.
+
+## Checks
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm typecheck
+pnpm lint
+pnpm test
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The tests use `convex-test` and cover RBAC (owner allowed / non-owner rejected / admin allowed), date
+overlap, HMAC rejection, idempotent write-back, and admin bootstrap.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Current state
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The public page and the first authenticated view (`/tools`) render; the connected view still reads
+local fixtures until it is wired to `api.tools.listAll`. The n8n workflows and `docker-compose.yml`
+are not written yet. `PRODUCT.md` and `DESIGN.md` record product truth and the visual system;
+`lendloop-ui` remains the authority for screens.
 
-## Learn More
+## What I would change for production
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Paginate the catalogue and list queries; they currently collect the whole table.
+- Sync Clerk user deletion and role changes with a webhook instead of relying on a one-time admin
+  bootstrap.
+- Add rate limiting on the public query and on loan creation.
+- Add explicit n8n retries with backoff, an Error Workflow, and alerting on failed automation events.
+- Add a concurrency regression test for overlapping borrow requests under Convex optimistic
+  concurrency control.
+- Replace the remaining fixtures with Convex subscriptions and complete this README with the n8n
+  contract once the workflows are exported.

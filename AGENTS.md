@@ -16,6 +16,14 @@ Subdirectory guides are read when work enters that directory. The scaffold creat
 variable names from `.env.example`, and domain names from the glossary. If one of those targets is
 missing, create it before relying on the pointer. Secret values are never in the repo.
 
+`PRODUCT.md` and `DESIGN.md` (Impeccable) record product truth and the incumbent visual system; the
+`lendloop-ui` skill remains the authority for how LendLoop screens look. Impeccable checks and the
+`design-taste-frontend` browser passes are allowed; their visual-direction workflows and marketing-site
+house rules are not for LendLoop app screens without an explicit redesign request. External skills
+never introduce a token, icon set, or library absent from `app/globals.css`, `components/ui/`, or
+`package.json`. Those skills are installed locally and ignored by git; the optional detector, when
+present, runs as `.opencode/skills/impeccable/scripts/impeccable detect app components`.
+
 Read Next.js variables only through `lib/env.ts` (`publicEnv` / `serverEnv`). Convex functions read
 the typed `env` exported by `convex/_generated/server`, declared in `convex/convex.config.ts`. No
 other `process.env` reads.

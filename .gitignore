@@ -40,3 +40,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# locally installed external skills (not part of the project source)
+/.agents/
+/.opencode/skills/impeccable/
+/.opencode/commands/impeccable.md
+/skills-lock.json
