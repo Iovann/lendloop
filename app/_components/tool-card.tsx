@@ -22,16 +22,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
-import { Separator } from "@/components/ui/separator";
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 export type ConnectedTool = {
   name: string;
@@ -55,8 +54,8 @@ export function ToolCard({
   const [open, setOpen] = useState(false);
 
   return (
-    <Drawer open={open} onOpenChange={setOpen} swipeDirection="right">
-      <DrawerTrigger
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
         nativeButton={false}
         render={
           <Card className="cursor-pointer transition-[box-shadow] duration-200 ease-apple hover:ring-signal" />
@@ -77,31 +76,43 @@ export function ToolCard({
         <CardContent className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
           {tool.condition}
         </CardContent>
-      </DrawerTrigger>
+      </DialogTrigger>
 
-      <DrawerContent>
-        <DrawerHeader>
-          <DrawerTitle>{tool.name}</DrawerTitle>
-          <DrawerDescription>
+      <DialogContent className="gap-0 rounded-sm border border-border bg-card p-0 sm:max-w-md">
+        <DialogHeader className="border-b border-border p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 items-center justify-center rounded-sm border border-border bg-background">
+                <CategoryGlyph category={tool.category} />
+              </span>
+              <DialogTitle className="font-heading text-3xl font-bold uppercase leading-none tracking-tight">
+                {tool.name}
+              </DialogTitle>
+            </div>
+            <StatusMark availability={tool.availability} />
+          </div>
+          <DialogDescription className="font-mono text-xs uppercase tracking-widest">
             {categoryMeta[tool.category].label} · {tool.condition}
-          </DrawerDescription>
-        </DrawerHeader>
-        <div className="flex flex-col gap-4 px-4 py-4">
-          <Separator />
-          <p className="text-sm leading-relaxed">{tool.description}</p>
-          <dl className="grid grid-cols-2 gap-4 font-mono text-xs uppercase tracking-wide">
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-col gap-6 p-6">
+          <p className="border-l-2 border-signal pl-4 text-sm leading-relaxed">
+            {tool.description}
+          </p>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-5 font-mono text-xs uppercase tracking-wide">
             <div>
               <dt className="text-muted-foreground">Owner</dt>
-              <dd className="mt-1">{tool.ownerName}</dd>
+              <dd className="mt-1.5">{tool.ownerName}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Neighbourhood</dt>
-              <dd className="mt-1">{tool.neighborhood}</dd>
+              <dd className="mt-1.5">{tool.neighborhood}</dd>
             </div>
           </dl>
-          <StatusMark availability={tool.availability} />
         </div>
-        <DrawerFooter>
+
+        <DialogFooter className="mx-0! mb-0! flex flex-col gap-2 rounded-none border-t border-border bg-muted/40 p-4 sm:flex-row sm:justify-end">
           {canBorrow ? (
             <Button
               variant="signal"
@@ -122,9 +133,11 @@ export function ToolCard({
               Sign in to request
             </Button>
           )}
-          <DrawerClose render={<Button variant="ghost" />}>Close</DrawerClose>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+          <DialogClose render={<Button variant="ghost" className="min-h-11" />}>
+            Close
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

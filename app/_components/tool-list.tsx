@@ -7,13 +7,13 @@ import { ToolCard } from "@/app/_components/tool-card";
 import { ToolForm } from "@/app/_components/tool-form";
 import { Button } from "@/components/ui/button";
 import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   Empty,
   EmptyDescription,
@@ -41,22 +41,24 @@ export function ToolList() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex justify-end">
-        <Drawer open={formOpen} onOpenChange={setFormOpen}>
-          <DrawerTrigger render={<Button variant="signal" className="min-h-11" />}>
+        <Dialog open={formOpen} onOpenChange={setFormOpen}>
+          <DialogTrigger render={<Button variant="signal" className="min-h-11" />}>
             Add a tool
-          </DrawerTrigger>
-          <DrawerContent>
-            <DrawerHeader>
-              <DrawerTitle>Add a tool</DrawerTitle>
-              <DrawerDescription>
+          </DialogTrigger>
+          <DialogContent className="max-h-[85vh] gap-0 overflow-y-auto rounded-sm border border-border bg-card p-0 sm:max-w-lg">
+            <DialogHeader className="border-b border-border p-6">
+              <DialogTitle className="font-heading text-3xl font-bold uppercase tracking-tight">
+                Add a tool
+              </DialogTitle>
+              <DialogDescription className="font-mono text-xs uppercase tracking-widest">
                 List something you are happy to share with neighbours.
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="px-4 py-4">
+              </DialogDescription>
+            </DialogHeader>
+            <div className="p-6">
               <ToolForm onDone={() => setFormOpen(false)} />
             </div>
-          </DrawerContent>
-        </Drawer>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {tools.length === 0 ? (
