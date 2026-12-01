@@ -200,6 +200,40 @@ export const allLoans = query({
   },
 });
 
+export const allLoansPaginated = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const result = await ctx.db
+      .query("loans")
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const now = Date.now();
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map(async (loan) => {
+          const [tool, owner, borrower] = await Promise.all([
+            ctx.db.get(loan.toolId),
+            ctx.db.get(loan.ownerId),
+            ctx.db.get(loan.borrowerId),
+          ]);
+          return {
+            _id: loan._id,
+            toolName: tool?.name ?? "",
+            ownerName: owner?.name ?? "",
+            borrowerName: borrower?.name ?? "",
+            startAt: loan.startAt,
+            endAt: loan.endAt,
+            status: loan.status,
+            isOverdue: isOverdue(loan, now),
+          };
+        }),
+      ),
+    };
+  },
+});
+
 export const list = query({
   args: {},
   handler: async (ctx) => {

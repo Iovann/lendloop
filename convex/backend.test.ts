@@ -81,6 +81,86 @@ describe("tools RBAC", () => {
     expect(await t.run((ctx) => ctx.db.get(toolId))).toBeNull();
     expect([ownerId, strangerId, adminId].length).toBe(3);
   });
+
+  test("setAvailability and listAll filters + ownerTrusted work with RBAC", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, "owner");
+    const strangerId = await seedUser(t, "stranger");
+    const adminId = await seedUser(t, "admin", "admin");
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asStranger = t.withIdentity({ subject: "stranger" });
+    const asAdmin = t.withIdentity({ subject: "admin" });
+
+    const drillId = await asOwner.mutation(api.tools.create, toolFields);
+    const sawId = await asStranger.mutation(api.tools.create, {
+      ...toolFields,
+      name: "Circular saw",
+      category: "cutting",
+    });
+
+    await asOwner.mutation(api.tools.setAvailability, {
+      toolId: drillId,
+      availability: "maintenance",
+    });
+    await expect(
+      asStranger.mutation(api.tools.setAvailability, {
+        toolId: drillId,
+        availability: "available",
+      }),
+    ).rejects.toThrowError("Forbidden");
+
+    // Admin grants trusted status to stranger
+    await asAdmin.mutation(api.users.setTrusted, {
+      userId: strangerId,
+      trusted: true,
+    });
+    await expect(
+      asOwner.mutation(api.users.setTrusted, {
+        userId: strangerId,
+        trusted: false,
+      }),
+    ).rejects.toThrowError("Forbidden");
+
+    const cuttingReady = await asOwner.query(api.tools.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+      category: "cutting",
+      availability: "available",
+    });
+    expect(cuttingReady.page).toHaveLength(1);
+    expect(cuttingReady.page[0]).toMatchObject({
+      _id: sawId,
+      ownerTrusted: true,
+    });
+
+    const pausedOnly = await asOwner.query(api.tools.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+      availability: "maintenance",
+    });
+    expect(pausedOnly.page).toHaveLength(1);
+    expect(pausedOnly.page[0]._id).toBe(drillId);
+    expect(pausedOnly.page[0].ownerTrusted).toBe(false);
+
+    // Admin paginated queries reject non-admins and prevent self-demotion
+    await expect(
+      asOwner.query(api.users.listPaginated, {
+        paginationOpts: { numItems: 10, cursor: null },
+      }),
+    ).rejects.toThrowError("Forbidden");
+    await expect(
+      asOwner.query(api.loans.allLoansPaginated, {
+        paginationOpts: { numItems: 10, cursor: null },
+      }),
+    ).rejects.toThrowError("Forbidden");
+    await expect(
+      asAdmin.mutation(api.users.setRole, { userId: adminId, role: "user" }),
+    ).rejects.toThrowError("Cannot demote self");
+
+    const adminUsers = await asAdmin.query(api.users.listPaginated, {
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(adminUsers.page).toHaveLength(3);
+  });
 });
 
 describe("loans", () => {

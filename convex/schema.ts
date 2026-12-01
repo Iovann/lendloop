@@ -36,7 +36,9 @@ export default defineSchema({
     name: v.string(),
     role: v.union(v.literal("user"), v.literal("admin")),
     trusted: v.boolean(),
-  }).index("by_clerk_id", ["clerkId"]),
+  })
+    .index("by_clerk_id", ["clerkId"])
+    .index("by_role", ["role"]),
 
   tools: defineTable({
     ownerId: v.id("users"),
@@ -49,7 +51,8 @@ export default defineSchema({
   })
     .index("by_owner", ["ownerId"])
     .index("by_category", ["category"])
-    .index("by_availability", ["availability"]),
+    .index("by_availability", ["availability"])
+    .index("by_category_availability", ["category", "availability"]),
 
   loans: defineTable({
     toolId: v.id("tools"),

@@ -18,22 +18,50 @@ const toolFields = {
 export const listPublic = query({
   args: {},
   handler: async (ctx) => {
-    const tools = await ctx.db.query("tools").collect();
+    const tools = await ctx.db.query("tools").take(100);
     return tools.map(({ name, category }) => ({ name, category }));
   },
 });
 
 export const listAll = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    category: v.optional(categoryValidator),
+    availability: v.optional(availabilityValidator),
+  },
   handler: async (ctx, args) => {
     await requireUser(ctx);
-    const result = await ctx.db.query("tools").paginate(args.paginationOpts);
+    const baseQuery =
+      args.category !== undefined && args.availability !== undefined
+        ? ctx.db
+            .query("tools")
+            .withIndex("by_category_availability", (q) =>
+              q
+                .eq("category", args.category!)
+                .eq("availability", args.availability!),
+            )
+        : args.category !== undefined
+          ? ctx.db
+              .query("tools")
+              .withIndex("by_category", (q) => q.eq("category", args.category!))
+          : args.availability !== undefined
+            ? ctx.db
+                .query("tools")
+                .withIndex("by_availability", (q) =>
+                  q.eq("availability", args.availability!),
+                )
+            : ctx.db.query("tools");
+    const result = await baseQuery.paginate(args.paginationOpts);
     return {
       ...result,
       page: await Promise.all(
         result.page.map(async (tool) => {
           const owner = await ctx.db.get(tool.ownerId);
-          return { ...tool, ownerName: owner?.name ?? "" };
+          return {
+            ...tool,
+            ownerName: owner?.name ?? "",
+            ownerTrusted: owner?.trusted ?? false,
+          };
         }),
       ),
     };

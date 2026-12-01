@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { currentUser, requireAdmin } from "./lib";
@@ -32,6 +33,8 @@ export const setTrusted = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new Error("Not found");
     await ctx.db.patch(args.userId, { trusted: args.trusted });
     return null;
   },
@@ -44,7 +47,12 @@ export const setRole = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new Error("Not found");
+    if (target._id === admin._id && args.role !== "admin") {
+      throw new Error("Cannot demote self");
+    }
     await ctx.db.patch(args.userId, { role: args.role });
     return null;
   },
@@ -56,7 +64,7 @@ export const bootstrapAdmin = internalMutation({
   handler: async (ctx, args) => {
     const existingAdmin = await ctx.db
       .query("users")
-      .filter((q) => q.eq(q.field("role"), "admin"))
+      .withIndex("by_role", (q) => q.eq("role", "admin"))
       .first();
     if (existingAdmin) throw new Error("Admin already exists");
     const user = await ctx.db
@@ -74,5 +82,13 @@ export const listUsers = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     return await ctx.db.query("users").collect();
+  },
+});
+
+export const listPaginated = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    return await ctx.db.query("users").paginate(args.paginationOpts);
   },
 });
