@@ -35,3 +35,11 @@ export function StatusMark({
     </span>
   );
 }
+
+export function TrustedMark() {
+  return (
+    <span className="inline-flex border-b-2 border-solid border-patina pb-1 font-mono text-xs font-medium uppercase tracking-[0.18em] text-patina">
+      Trusted lender
+    </span>
+  );
+}

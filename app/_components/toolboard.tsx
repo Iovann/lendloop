@@ -1,64 +1,31 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
 
 import {
   categories,
   CategoryGlyph,
   categoryMeta,
 } from "@/app/_components/category";
+import { SegmentedFilter } from "@/app/_components/segmented-filter";
 import type { PublicTool } from "@/app/(public)/catalog";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { cn } from "@/lib/utils";
 
-function FilterItem({
-  value,
-  label,
-  active,
-  reduceMotion,
-}: {
-  value: string;
-  label: string;
-  active: boolean;
-  reduceMotion: boolean;
-}) {
-  return (
-    <ToggleGroupItem
-      value={value}
-      className="relative transition-colors duration-200 ease-apple"
-    >
-      {active && (
-        <motion.span
-          layoutId="toolboard-filter-pill"
-          aria-hidden="true"
-          className="absolute inset-0 rounded-[min(var(--radius-md),10px)] bg-primary"
-          transition={
-            reduceMotion
-              ? { duration: 0 }
-              : { type: "spring", bounce: 0, duration: 0.4 }
-          }
-        />
-      )}
-      <span className={cn("relative z-10", active && "text-primary-foreground")}>
-        {label}
-      </span>
-    </ToggleGroupItem>
-  );
-}
+const categoryOptions = [
+  { value: "all" as const, label: "All" },
+  ...categories.map((category) => ({
+    value: category,
+    label: categoryMeta[category].label,
+  })),
+];
 
 export function Toolboard({ tools }: { tools: PublicTool[] }) {
-  const [selected, setSelected] = useState("all");
-  const reduceMotion = useReducedMotion() ?? false;
+  const [selected, setSelected] = useState<string>("all");
 
   const visible = useMemo(
     () =>
@@ -70,35 +37,13 @@ export function Toolboard({ tools }: { tools: PublicTool[] }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="max-w-full overflow-x-auto py-1">
-        <ToggleGroup
-          className="toolbar-filter"
-          value={[selected]}
-          onValueChange={(values) => {
-            const next = values[0];
-            if (next) setSelected(next);
-          }}
-          variant="outline"
-          size="sm"
-          aria-label="Filter tools by category"
-        >
-          <FilterItem
-            value="all"
-            label="All"
-            active={selected === "all"}
-            reduceMotion={reduceMotion}
-          />
-          {categories.map((category) => (
-            <FilterItem
-              key={category}
-              value={category}
-              label={categoryMeta[category].label}
-              active={selected === category}
-              reduceMotion={reduceMotion}
-            />
-          ))}
-        </ToggleGroup>
-      </div>
+      <SegmentedFilter
+        ariaLabel="Filter tools by category"
+        layoutId="toolboard-filter-pill"
+        value={selected}
+        options={categoryOptions}
+        onChange={setSelected}
+      />
 
       {visible.length === 0 ? (
         <Empty className="border">

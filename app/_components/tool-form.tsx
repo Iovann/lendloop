@@ -18,24 +18,64 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
-export function ToolForm({ onDone }: { onDone: () => void }) {
+export type EditableTool = {
+  _id: Id<"tools">;
+  name: string;
+  category: ToolCategory;
+  condition: string;
+  description: string;
+  neighborhood: string;
+};
+
+export function ToolForm({
+  tool,
+  onDone,
+}: {
+  tool?: EditableTool;
+  onDone: () => void;
+}) {
   const create = useMutation(api.tools.create);
-  const [name, setName] = useState("");
-  const [category, setCategory] = useState<ToolCategory>("drilling");
-  const [condition, setCondition] = useState("");
-  const [description, setDescription] = useState("");
-  const [neighborhood, setNeighborhood] = useState("");
+  const update = useMutation(api.tools.update);
+  const [name, setName] = useState(tool?.name ?? "");
+  const [category, setCategory] = useState<ToolCategory>(
+    tool?.category ?? "drilling",
+  );
+  const [condition, setCondition] = useState(tool?.condition ?? "");
+  const [description, setDescription] = useState(tool?.description ?? "");
+  const [neighborhood, setNeighborhood] = useState(tool?.neighborhood ?? "");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setSubmitting(true);
     try {
-      await create({ name, category, condition, description, neighborhood });
+      if (tool) {
+        await update({
+          toolId: tool._id,
+          name,
+          category,
+          condition,
+          description,
+          neighborhood,
+        });
+      } else {
+        await create({ name, category, condition, description, neighborhood });
+      }
       onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not add the tool");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : tool
+            ? "Could not update the tool"
+            : "Could not add the tool",
+      );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -97,8 +137,13 @@ export function ToolForm({ onDone }: { onDone: () => void }) {
         <FieldError errors={[{ message: error }]} />
       </FieldGroup>
 
-      <Button type="submit" variant="signal" className="min-h-11">
-        Add to the toolboard
+      <Button
+        type="submit"
+        variant="signal"
+        className="min-h-11"
+        disabled={submitting}
+      >
+        {tool ? "Save changes" : "Add to the toolboard"}
       </Button>
     </form>
   );

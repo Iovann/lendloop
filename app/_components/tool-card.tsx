@@ -11,6 +11,7 @@ import {
 } from "@/app/_components/category";
 import {
   StatusMark,
+  TrustedMark,
   type ToolAvailability,
 } from "@/app/_components/status-mark";
 import { RequestForm } from "@/app/_components/request-form";
@@ -43,6 +44,7 @@ export type ConnectedTool = {
   condition: string;
   neighborhood: string;
   ownerName: string;
+  ownerTrusted?: boolean;
   description: string;
 };
 
@@ -124,6 +126,11 @@ export function ToolCard({
             <div className="min-w-0">
               <dt className="text-muted-foreground">Owner</dt>
               <dd className="mt-1.5 break-words">{tool.ownerName}</dd>
+              {tool.ownerTrusted && (
+                <dd className="mt-2">
+                  <TrustedMark />
+                </dd>
+              )}
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Neighbourhood</dt>
