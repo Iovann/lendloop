@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { NotificationCenter } from "@/app/_components/notification-center";
 import { SignOutButton } from "@/app/_components/sign-out-button";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,10 @@ export function AccountHeader({
           </Link>
         ))}
       </nav>
-      <SignOutButton />
+      <div className="flex items-center gap-2">
+        <NotificationCenter />
+        <SignOutButton />
+      </div>
     </header>
   );
 }

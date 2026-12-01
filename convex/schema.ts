@@ -22,6 +22,14 @@ export const requestStatusValidator = v.union(
   v.literal("returned"),
 );
 
+export const notificationKindValidator = v.union(
+  v.literal("request_received"),
+  v.literal("request_approved"),
+  v.literal("request_refused"),
+  v.literal("loan_returned"),
+  v.literal("loan_overdue"),
+);
+
 export default defineSchema({
   users: defineTable({
     clerkId: v.string(),
@@ -69,4 +77,16 @@ export default defineSchema({
   })
     .index("by_event_id", ["eventId"])
     .index("by_loan", ["loanId"]),
+
+  notifications: defineTable({
+    userId: v.id("users"),
+    loanId: v.id("loans"),
+    toolName: v.string(),
+    kind: notificationKindValidator,
+    eventId: v.optional(v.string()),
+    readAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_read", ["userId", "readAt"])
+    .index("by_event_id", ["eventId"]),
 });

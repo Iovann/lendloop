@@ -7,7 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { requestStatusValidator } from "./schema";
-import { assertLoanActor, signPayload } from "./lib";
+import { assertLoanActor, pushNotification, signPayload } from "./lib";
 
 export const claimEvent = internalMutation({
   args: {
@@ -28,6 +28,19 @@ export const claimEvent = internalMutation({
       loanId: args.loanId,
       status: "processing",
     });
+    if (args.kind === "reminder") {
+      const loan = await ctx.db.get(args.loanId);
+      if (loan) {
+        const tool = await ctx.db.get(loan.toolId);
+        await pushNotification(ctx, {
+          userId: loan.borrowerId,
+          loanId: args.loanId,
+          toolName: tool?.name ?? "",
+          kind: "loan_overdue",
+          eventId: args.eventId,
+        });
+      }
+    }
     return true;
   },
 });

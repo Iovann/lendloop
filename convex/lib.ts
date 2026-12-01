@@ -57,6 +57,39 @@ export function validRange(startAt: number, endAt: number): boolean {
   );
 }
 
+export type NotificationKind =
+  | "request_received"
+  | "request_approved"
+  | "request_refused"
+  | "loan_returned"
+  | "loan_overdue";
+
+export async function pushNotification(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<"users">;
+    loanId: Id<"loans">;
+    toolName: string;
+    kind: NotificationKind;
+    eventId?: string;
+  },
+) {
+  if (input.eventId) {
+    const existing = await ctx.db
+      .query("notifications")
+      .withIndex("by_event_id", (q) => q.eq("eventId", input.eventId))
+      .unique();
+    if (existing) return existing._id;
+  }
+  return await ctx.db.insert("notifications", {
+    userId: input.userId,
+    loanId: input.loanId,
+    toolName: input.toolName,
+    kind: input.kind,
+    ...(input.eventId ? { eventId: input.eventId } : {}),
+  });
+}
+
 export async function signPayload(
   payload: string,
   secret: string,

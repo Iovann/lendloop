@@ -12,6 +12,7 @@ const modules = {
   "./http.ts": () => import("./http"),
   "./lib.ts": () => import("./lib"),
   "./loans.ts": () => import("./loans"),
+  "./notifications.ts": () => import("./notifications"),
   "./seed.ts": () => import("./seed"),
   "./tools.ts": () => import("./tools"),
   "./users.ts": () => import("./users"),
@@ -551,5 +552,86 @@ describe("automation HTTP actions", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].status).toBe("sent");
     expect(stored[0].sentAt).toBe(123456);
+  });
+});
+
+describe("in-app notifications", () => {
+  test("loan lifecycle and overdue claim emit notifications with RBAC and idempotence", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    await seedUser(t, "borrower");
+    await seedUser(t, "stranger");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "available",
+      }),
+    );
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asBorrower = t.withIdentity({ subject: "borrower" });
+    const asStranger = t.withIdentity({ subject: "stranger" });
+
+    // 1. Borrow request notifies owner
+    const loanId = await asBorrower.mutation(api.loans.create, {
+      toolId,
+      startAt: Date.UTC(2026, 0, 10),
+      endAt: Date.UTC(2026, 0, 12),
+    });
+    expect(await asOwner.query(api.notifications.unreadCount)).toBe(1);
+    expect(await asBorrower.query(api.notifications.unreadCount)).toBe(0);
+
+    const ownerList = await asOwner.query(api.notifications.list, {
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(ownerList.page[0]).toMatchObject({
+      kind: "request_received",
+      toolName: toolFields.name,
+      loanId,
+    });
+
+    // Stranger cannot mark owner's notification read
+    await expect(
+      asStranger.mutation(api.notifications.markRead, {
+        notificationId: ownerList.page[0]._id,
+      }),
+    ).rejects.toThrowError("Forbidden");
+
+    // Owner marks read
+    await asOwner.mutation(api.notifications.markRead, {
+      notificationId: ownerList.page[0]._id,
+    });
+    expect(await asOwner.query(api.notifications.unreadCount)).toBe(0);
+
+    // 2. Approval notifies borrower
+    await asOwner.mutation(api.loans.respond, {
+      loanId,
+      decision: "approved",
+    });
+    expect(await asBorrower.query(api.notifications.unreadCount)).toBe(1);
+
+    // 3. Overdue reminder claim notifies borrower once (replay ignored)
+    const reminderEvent = {
+      eventId: `overdue:${loanId}:2026-12-01`,
+      kind: "reminder" as const,
+      loanId,
+    };
+    expect(await t.mutation(internal.automation.claimEvent, reminderEvent)).toBe(true);
+    expect(await t.mutation(internal.automation.claimEvent, reminderEvent)).toBe(false);
+    expect(await asBorrower.query(api.notifications.unreadCount)).toBe(2);
+
+    // 4. Returning the tool notifies owner; markAllRead clears borrower's unread only
+    await asBorrower.mutation(api.loans.markReturned, { loanId });
+    expect(await asOwner.query(api.notifications.unreadCount)).toBe(1);
+
+    await asBorrower.mutation(api.notifications.markAllRead);
+    expect(await asBorrower.query(api.notifications.unreadCount)).toBe(0);
+    expect(await asOwner.query(api.notifications.unreadCount)).toBe(1);
+
+    // Unauthenticated rejected
+    await expect(t.query(api.notifications.unreadCount)).rejects.toThrowError(
+      "Unauthorized",
+    );
   });
 });

@@ -5,6 +5,7 @@ import { internalQuery, mutation, query, type QueryCtx } from "./_generated/serv
 import {
   assertLoanActor,
   isOverdue,
+  pushNotification,
   requireAdmin,
   requireUser,
   validRange,
@@ -44,6 +45,13 @@ export const create = mutation({
       endAt: args.endAt,
       status: "pending",
     });
+    await pushNotification(ctx, {
+      userId: tool.ownerId,
+      loanId,
+      toolName: tool.name,
+      kind: "request_received",
+      eventId: `${loanId}:requested`,
+    });
     await ctx.scheduler.runAfter(0, internal.automation.dispatchRequestEvent, {
       eventId: `${loanId}:requested`,
       loanId,
@@ -69,6 +77,15 @@ export const respond = mutation({
     if (args.decision === "approved") {
       await ctx.db.patch(loan.toolId, { availability: "lent_out" });
     }
+    const tool = await ctx.db.get(loan.toolId);
+    await pushNotification(ctx, {
+      userId: loan.borrowerId,
+      loanId: args.loanId,
+      toolName: tool?.name ?? "",
+      kind:
+        args.decision === "approved" ? "request_approved" : "request_refused",
+      eventId: `${args.loanId}:${args.decision}`,
+    });
     await ctx.scheduler.runAfter(0, internal.automation.dispatchRequestEvent, {
       eventId: `${args.loanId}:${args.decision}`,
       loanId: args.loanId,
@@ -82,10 +99,18 @@ export const markReturned = mutation({
   args: { loanId: v.id("loans") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { loan } = await assertLoanActor(ctx, args.loanId);
+    const { user, loan } = await assertLoanActor(ctx, args.loanId);
     if (loan.status !== "approved") throw new Error("Invalid transition");
     await ctx.db.patch(args.loanId, { status: "returned" });
     await ctx.db.patch(loan.toolId, { availability: "available" });
+    const tool = await ctx.db.get(loan.toolId);
+    await pushNotification(ctx, {
+      userId: user._id === loan.borrowerId ? loan.ownerId : loan.borrowerId,
+      loanId: args.loanId,
+      toolName: tool?.name ?? "",
+      kind: "loan_returned",
+      eventId: `${args.loanId}:returned`,
+    });
     return null;
   },
 });
