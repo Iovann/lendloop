@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AdminNavLink } from "@/app/_components/admin-nav-link";
 import { NotificationCenter } from "@/app/_components/notification-center";
 import { SignOutButton } from "@/app/_components/sign-out-button";
 import { cn } from "@/lib/utils";
@@ -10,11 +11,9 @@ const links = [
   { href: "/requests", label: "Requests", key: "requests" },
 ] as const;
 
-export function AccountHeader({
-  current,
-}: {
-  current: (typeof links)[number]["key"];
-}) {
+export type AccountSection = (typeof links)[number]["key"] | "admin";
+
+export function AccountHeader({ current }: { current: AccountSection }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 py-6">
       <Link
@@ -47,6 +46,7 @@ export function AccountHeader({
             />
           </Link>
         ))}
+        <AdminNavLink active={current === "admin"} />
       </nav>
       <div className="flex items-center gap-2">
         <NotificationCenter />

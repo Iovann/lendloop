@@ -1,6 +1,5 @@
+import { PublicToolboard } from "@/app/_components/public-toolboard";
 import { SignInLink } from "@/app/_components/sign-in-link";
-import { Toolboard } from "@/app/_components/toolboard";
-import { publicTools } from "@/app/(public)/catalog";
 import { Separator } from "@/components/ui/separator";
 
 export default function Home() {
@@ -41,7 +40,7 @@ export default function Home() {
           </span>
         </div>
         <Separator className="my-6" />
-        <Toolboard tools={publicTools} />
+        <PublicToolboard />
       </section>
 
       <footer className="mt-auto border-t border-border py-8 font-mono text-xs text-muted-foreground">

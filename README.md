@@ -73,19 +73,18 @@ overlap, HMAC rejection, idempotent write-back, and admin bootstrap.
 
 ## Current state
 
-The public page and the first authenticated view (`/tools`) render; the connected view still reads
-local fixtures until it is wired to `api.tools.listAll`. The n8n workflows and `docker-compose.yml`
-are not written yet. `PRODUCT.md` and `DESIGN.md` record product truth and the visual system;
-`lendloop-ui` remains the authority for screens.
+- **Public catalogue (`/`)** — reads `api.tools.listPublic`, projected server-side to `{ name, category }` only.
+- **Connected views (`/tools`, `/my-tools`, `/requests`, `/admin`)** — backed by Convex queries and mutations with Clerk auth gating, category and availability filters, `Trusted lender` badges, tool editing/availability/deletion, borrow requests with overlap protection, in-app notification sheet, and admin stewardship.
+- **n8n automations (`n8n/`)** — `docker-compose.yml` plus `request-notification.json`, `overdue-reminders.json`, and `error-workflow.json` wired to Convex HTTP actions with HMAC signatures, replay claim, retries, and idempotent write-backs.
+
+To run the local n8n stack:
+
+1. Copy `n8n/.env.example` to `n8n/.env` and set `AUTOMATION_HMAC_SECRET`, `CONVEX_SITE_URL`, and `LENDLOOP_FROM_EMAIL`.
+2. Set `AUTOMATION_HMAC_SECRET` and `N8N_WEBHOOK_URL` on the Convex deployment (`npx convex env set ...`).
+3. Run `docker compose up -d` inside `n8n/`, import the three JSON workflows, bind the `Clerk API` and `LendLoop SMTP` credentials, and select `LendLoop — Error workflow` in each workflow's settings.
 
 ## What I would change for production
 
-- Paginate the catalogue and list queries; they currently collect the whole table.
-- Sync Clerk user deletion and role changes with a webhook instead of relying on a one-time admin
-  bootstrap.
+- Sync Clerk user deletion and role changes with a webhook instead of relying on a one-time admin bootstrap.
 - Add rate limiting on the public query and on loan creation.
-- Add explicit n8n retries with backoff, an Error Workflow, and alerting on failed automation events.
-- Add a concurrency regression test for overlapping borrow requests under Convex optimistic
-  concurrency control.
-- Replace the remaining fixtures with Convex subscriptions and complete this README with the n8n
-  contract once the workflows are exported.
+- Add a concurrency regression test for overlapping borrow requests under Convex optimistic concurrency control.
