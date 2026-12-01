@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import {
@@ -23,30 +24,30 @@ export const listPublic = query({
 });
 
 export const listAll = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
     await requireUser(ctx);
-    const tools = await ctx.db.query("tools").collect();
-    return await Promise.all(
-      tools.map(async (tool) => {
-        const owner = await ctx.db.get(tool.ownerId);
-        return {
-          ...tool,
-          ownerName: owner?.name ?? "",
-        };
-      }),
-    );
+    const result = await ctx.db.query("tools").paginate(args.paginationOpts);
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map(async (tool) => {
+          const owner = await ctx.db.get(tool.ownerId);
+          return { ...tool, ownerName: owner?.name ?? "" };
+        }),
+      ),
+    };
   },
 });
 
 export const mine = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     return await ctx.db
       .query("tools")
       .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-      .collect();
+      .paginate(args.paginationOpts);
   },
 });
 

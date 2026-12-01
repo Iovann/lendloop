@@ -12,6 +12,7 @@ const modules = {
   "./http.ts": () => import("./http"),
   "./lib.ts": () => import("./lib"),
   "./loans.ts": () => import("./loans"),
+  "./seed.ts": () => import("./seed"),
   "./tools.ts": () => import("./tools"),
   "./users.ts": () => import("./users"),
 };
@@ -61,8 +62,10 @@ describe("tools RBAC", () => {
       ...toolFields,
       name: "Renamed drill",
     });
-    const renamed = await asOwner.query(api.tools.mine);
-    expect(renamed[0].name).toBe("Renamed drill");
+    const renamed = await asOwner.query(api.tools.mine, {
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(renamed.page[0].name).toBe("Renamed drill");
 
     const asStranger = t.withIdentity({ subject: "stranger" });
     await expect(
@@ -122,6 +125,64 @@ describe("loans", () => {
       asStranger.mutation(api.loans.respond, { loanId, decision: "refused" }),
     ).rejects.toThrowError("Unauthorized");
     expect(borrowerId).toBeDefined();
+  });
+
+  test("forMe exposes enriched loans only to the two actors", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    await seedUser(t, "borrower");
+    await seedUser(t, "stranger");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "available",
+      }),
+    );
+    const asBorrower = t.withIdentity({ subject: "borrower" });
+    await asBorrower.mutation(api.loans.create, {
+      toolId,
+      startAt: Date.UTC(2026, 0, 10),
+      endAt: Date.UTC(2026, 0, 12),
+    });
+
+    const borrowerRows = await asBorrower.query(api.loans.forMe, {
+      paginationOpts: { numItems: 10, cursor: null },
+      isOwner: false,
+    });
+    expect(borrowerRows.page).toHaveLength(1);
+    expect(borrowerRows.page[0]).toMatchObject({
+      toolName: toolFields.name,
+      counterpartName: "owner",
+      isOwner: false,
+      status: "pending",
+    });
+
+    const ownerRows = await t
+      .withIdentity({ subject: "owner" })
+      .query(api.loans.forMe, {
+        paginationOpts: { numItems: 10, cursor: null },
+        isOwner: true,
+      });
+    expect(ownerRows.page[0]).toMatchObject({
+      counterpartName: "borrower",
+      isOwner: true,
+    });
+
+    const strangerRows = await t
+      .withIdentity({ subject: "stranger" })
+      .query(api.loans.forMe, {
+        paginationOpts: { numItems: 10, cursor: null },
+        isOwner: false,
+      });
+    expect(strangerRows.page).toEqual([]);
+
+    await expect(
+      t.withIdentity({ subject: "ghost" }).query(api.loans.forMe, {
+        paginationOpts: { numItems: 10, cursor: null },
+        isOwner: false,
+      }),
+    ).rejects.toThrowError("Unauthorized");
   });
 });
 

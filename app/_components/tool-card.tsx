@@ -13,6 +13,7 @@ import {
   StatusMark,
   type ToolAvailability,
 } from "@/app/_components/status-mark";
+import { RequestForm } from "@/app/_components/request-form";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -32,8 +33,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { Id } from "@/convex/_generated/dataModel";
 
 export type ConnectedTool = {
+  id: Id<"tools">;
   name: string;
   category: ToolCategory;
   availability: ToolAvailability;
@@ -46,16 +49,16 @@ export type ConnectedTool = {
 export function ToolCard({
   tool,
   canBorrow,
-  onRequest,
 }: {
   tool: ConnectedTool;
   canBorrow: boolean;
-  onRequest?: (tool: ConnectedTool) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         nativeButton={false}
         render={
@@ -135,8 +138,8 @@ export function ToolCard({
               variant="signal"
               className="min-h-11"
               onClick={() => {
-                onRequest?.(tool);
                 setOpen(false);
+                setRequestOpen(true);
               }}
             >
               Request to borrow
@@ -156,5 +159,37 @@ export function ToolCard({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
+      <DialogContent
+        showCloseButton={false}
+        className="gap-0 rounded-sm border border-border bg-card p-0 sm:max-w-md"
+      >
+        <DialogClose
+          render={
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="absolute top-4 right-4"
+            />
+          }
+        >
+          <XIcon className="size-4" />
+          <span className="sr-only">Close</span>
+        </DialogClose>
+        <DialogHeader className="border-b border-border p-6 pr-14">
+          <DialogTitle className="break-words font-heading text-3xl font-bold uppercase tracking-tight">
+            Request {tool.name}
+          </DialogTitle>
+          <DialogDescription className="font-mono text-xs uppercase tracking-widest">
+            {tool.ownerName} lends this tool
+          </DialogDescription>
+        </DialogHeader>
+        <div className="p-6">
+          <RequestForm toolId={tool.id} onDone={() => setRequestOpen(false)} />
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

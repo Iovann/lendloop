@@ -1,8 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, usePaginatedQuery } from "convex/react";
 
+import {
+  GridSkeleton,
+  LoadMoreButton,
+} from "@/app/_components/pagination-controls";
+import { Reveal } from "@/app/_components/reveal";
 import { ToolCard } from "@/app/_components/tool-card";
 import { ToolForm } from "@/app/_components/tool-form";
 import { Button } from "@/components/ui/button";
@@ -20,23 +25,18 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 
 export function ToolList() {
-  const tools = useQuery(api.tools.listAll);
+  const { results: tools, status, loadMore } = usePaginatedQuery(
+    api.tools.listAll,
+    {},
+    { initialNumItems: 9 },
+  );
   const { isAuthenticated } = useConvexAuth();
   const [formOpen, setFormOpen] = useState(false);
 
-  if (tools === undefined) {
-    return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 6 }, (_, index) => (
-          <Skeleton key={index} className="h-28 rounded-lg" />
-        ))}
-      </div>
-    );
-  }
+  if (status === "LoadingFirstPage") return <GridSkeleton />;
 
   return (
     <div className="flex flex-col gap-6">
@@ -72,23 +72,27 @@ export function ToolList() {
         </Empty>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tools.map((tool) => (
-            <ToolCard
-              key={tool._id}
-              tool={{
-                name: tool.name,
-                category: tool.category,
-                availability: tool.availability,
-                condition: tool.condition,
-                description: tool.description,
-                neighborhood: tool.neighborhood,
-                ownerName: tool.ownerName,
-              }}
-              canBorrow={isAuthenticated}
-            />
+          {tools.map((tool, index) => (
+            <Reveal key={tool._id} delay={Math.min(index * 0.03, 0.2)}>
+              <ToolCard
+                tool={{
+                  id: tool._id,
+                  name: tool.name,
+                  category: tool.category,
+                  availability: tool.availability,
+                  condition: tool.condition,
+                  description: tool.description,
+                  neighborhood: tool.neighborhood,
+                  ownerName: tool.ownerName,
+                }}
+                canBorrow={isAuthenticated}
+              />
+            </Reveal>
           ))}
         </div>
       )}
+
+      <LoadMoreButton status={status} loadMore={loadMore} pageSize={9} />
     </div>
   );
 }

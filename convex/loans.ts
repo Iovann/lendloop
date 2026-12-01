@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import {
@@ -96,6 +97,46 @@ export const incomingLoans = query({
       .query("loans")
       .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
       .collect();
+  },
+});
+
+export const forMe = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    isOwner: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const result = args.isOwner
+      ? await ctx.db
+          .query("loans")
+          .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+          .paginate(args.paginationOpts)
+      : await ctx.db
+          .query("loans")
+          .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
+          .paginate(args.paginationOpts);
+
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map(async (loan) => {
+          const tool = await ctx.db.get(loan.toolId);
+          const counterpartId = args.isOwner ? loan.borrowerId : loan.ownerId;
+          const counterpart = await ctx.db.get(counterpartId);
+          return {
+            _id: loan._id,
+            toolId: loan.toolId,
+            toolName: tool?.name ?? "",
+            counterpartName: counterpart?.name ?? "",
+            startAt: loan.startAt,
+            endAt: loan.endAt,
+            status: loan.status,
+            isOwner: args.isOwner,
+          };
+        }),
+      ),
+    };
   },
 });
 
