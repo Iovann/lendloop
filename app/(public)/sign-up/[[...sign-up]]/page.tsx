@@ -11,7 +11,12 @@ export default function SignUpPage() {
       description="Create an account to list your tools and keep track of what you borrow."
     >
       <Suspense fallback={<div className="min-h-96" />}>
-        <SignUp fallbackRedirectUrl="/tools" />
+        <SignUp
+          path="/sign-up"
+          routing="path"
+          signInUrl="/sign-in"
+          fallbackRedirectUrl="/tools"
+        />
       </Suspense>
     </AuthShell>
   );

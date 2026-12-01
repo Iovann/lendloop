@@ -11,7 +11,12 @@ export default function SignInPage() {
       description="Sign in to see what your neighbours are lending and to request the tools you need."
     >
       <Suspense fallback={<div className="min-h-96" />}>
-        <SignIn fallbackRedirectUrl="/tools" />
+        <SignIn
+          path="/sign-in"
+          routing="path"
+          signUpUrl="/sign-up"
+          fallbackRedirectUrl="/tools"
+        />
       </Suspense>
     </AuthShell>
   );

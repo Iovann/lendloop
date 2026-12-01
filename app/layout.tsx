@@ -43,6 +43,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ClerkProvider
           publishableKey={publicEnv.clerkPublishableKey}
           appearance={clerkAppearance}
+          signInUrl="/sign-in"
+          signUpUrl="/sign-up"
+          signInFallbackRedirectUrl="/tools"
+          signUpFallbackRedirectUrl="/tools"
         >
           <ConvexClientProvider>{children}</ConvexClientProvider>
         </ClerkProvider>
