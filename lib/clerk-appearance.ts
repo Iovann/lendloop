@@ -22,11 +22,11 @@ export const clerkAppearance = {
   },
   elements: {
     card: "border-border! bg-card! shadow-none! rounded-sm!",
-    cardHeader: "px-8! pt-8!",
+    cardHeader: "px-8! pt-8! pb-2!",
     cardContent: "px-8! pb-8!",
     headerTitle: "font-heading! text-4xl! font-bold! uppercase! tracking-tight!",
     headerSubtitle:
-      "font-mono! text-xs! uppercase! tracking-widest! text-muted-foreground!",
+      "mb-2! font-mono! text-xs! uppercase! tracking-widest! text-muted-foreground!",
     formFieldLabel:
       "font-mono! text-[10px]! uppercase! tracking-widest! font-medium!",
     formFieldInput:
