@@ -18,6 +18,7 @@ Requirements: Node 22, pnpm, a Clerk application, a Convex deployment, Docker fo
    ```bash
    npx convex env set CLERK_JWT_ISSUER_DOMAIN <your-clerk-frontend-api-url>
    npx convex env set AUTOMATION_HMAC_SECRET <shared-secret>
+   npx convex env set INITIAL_ADMIN_EMAIL <your-verified-admin-email>
    ```
 
 4. `pnpm dev`

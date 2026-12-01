@@ -1,6 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { env, internalMutation, mutation, query } from "./_generated/server";
 import { currentUser, requireAdmin } from "./lib";
 
 export const me = query({
@@ -18,11 +18,32 @@ export const ensureProfile = mutation({
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
       .unique();
-    if (existing) return existing._id;
+
+    const initialEmail = env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const matchesInitialAdmin = Boolean(
+      initialEmail &&
+        identity.emailVerified === true &&
+        identity.email?.trim().toLowerCase() === initialEmail,
+    );
+    const existingAdmin = matchesInitialAdmin
+      ? await ctx.db
+          .query("users")
+          .withIndex("by_role", (q) => q.eq("role", "admin"))
+          .first()
+      : null;
+    const shouldPromote = matchesInitialAdmin && !existingAdmin;
+
+    if (existing) {
+      if (shouldPromote && existing.role !== "admin") {
+        await ctx.db.patch(existing._id, { role: "admin" });
+      }
+      return existing._id;
+    }
+
     return await ctx.db.insert("users", {
       clerkId: identity.subject,
       name: args.name,
-      role: "user",
+      role: shouldPromote ? "admin" : "user",
       trusted: false,
     });
   },

@@ -268,6 +268,10 @@ describe("loans", () => {
 });
 
 describe("admin bootstrap", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   test("first admin can be promoted once, then role changes require admin", async () => {
     const t = convexTest(schema, modules);
     const first = await seedUser(t, "first");
@@ -284,6 +288,53 @@ describe("admin bootstrap", () => {
     await expect(
       asUser.mutation(api.users.setRole, { userId: second, role: "admin" }),
     ).rejects.toThrowError("Forbidden");
+  });
+
+  test("ensureProfile promotes matching verified INITIAL_ADMIN_EMAIL once", async () => {
+    vi.stubEnv("INITIAL_ADMIN_EMAIL", "founder@lendloop.test");
+    const t = convexTest(schema, modules);
+
+    // Unverified matching email stays regular user
+    const unverifiedId = await t
+      .withIdentity({
+        subject: "unverified",
+        email: "founder@lendloop.test",
+        emailVerified: false,
+      })
+      .mutation(api.users.ensureProfile, { name: "Unverified" });
+    expect((await t.run((ctx) => ctx.db.get(unverifiedId)))?.role).toBe("user");
+
+    // Non-matching verified email stays regular user
+    const neighborId = await t
+      .withIdentity({
+        subject: "neighbor",
+        email: "neighbor@lendloop.test",
+        emailVerified: true,
+      })
+      .mutation(api.users.ensureProfile, { name: "Neighbor" });
+    expect((await t.run((ctx) => ctx.db.get(neighborId)))?.role).toBe("user");
+
+    // Verified matching email becomes admin when no admin exists yet
+    const founderId = await t
+      .withIdentity({
+        subject: "founder",
+        email: "Founder@lendloop.test",
+        emailVerified: true,
+      })
+      .mutation(api.users.ensureProfile, { name: "Founder" });
+    expect((await t.run((ctx) => ctx.db.get(founderId)))?.role).toBe("admin");
+
+    // Once an admin exists, no second user is auto-promoted even with matching email
+    const secondFounderId = await t
+      .withIdentity({
+        subject: "founder-2",
+        email: "founder@lendloop.test",
+        emailVerified: true,
+      })
+      .mutation(api.users.ensureProfile, { name: "Founder 2" });
+    expect((await t.run((ctx) => ctx.db.get(secondFounderId)))?.role).toBe(
+      "user",
+    );
   });
 });
 
