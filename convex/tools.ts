@@ -28,11 +28,28 @@ export const listAll = query({
     paginationOpts: paginationOptsValidator,
     category: v.optional(categoryValidator),
     availability: v.optional(availabilityValidator),
+    search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireUser(ctx);
-    const baseQuery =
-      args.category !== undefined && args.availability !== undefined
+    const user = await requireUser(ctx);
+    const term = args.search?.trim();
+    const baseQuery = term
+      ? ctx.db.query("tools").withSearchIndex("search_name", (q) => {
+          const searched = q.search("name", term);
+          if (args.category !== undefined && args.availability !== undefined) {
+            return searched
+              .eq("category", args.category)
+              .eq("availability", args.availability);
+          }
+          if (args.category !== undefined) {
+            return searched.eq("category", args.category);
+          }
+          if (args.availability !== undefined) {
+            return searched.eq("availability", args.availability);
+          }
+          return searched;
+        })
+      : args.category !== undefined && args.availability !== undefined
         ? ctx.db
             .query("tools")
             .withIndex("by_category_availability", (q) =>
@@ -61,6 +78,7 @@ export const listAll = query({
             ...tool,
             ownerName: owner?.name ?? "",
             ownerTrusted: owner?.trusted ?? false,
+            isOwner: tool.ownerId === user._id,
           };
         }),
       ),
@@ -69,13 +87,23 @@ export const listAll = query({
 });
 
 export const mine = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
-    return await ctx.db
-      .query("tools")
-      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-      .paginate(args.paginationOpts);
+    const term = args.search?.trim();
+    const baseQuery = term
+      ? ctx.db
+          .query("tools")
+          .withSearchIndex("search_name", (q) =>
+            q.search("name", term).eq("ownerId", user._id),
+          )
+      : ctx.db
+          .query("tools")
+          .withIndex("by_owner", (q) => q.eq("ownerId", user._id));
+    return await baseQuery.paginate(args.paginationOpts);
   },
 });
 

@@ -131,6 +131,7 @@ describe("tools RBAC", () => {
     expect(cuttingReady.page[0]).toMatchObject({
       _id: sawId,
       ownerTrusted: true,
+      isOwner: false,
     });
 
     const pausedOnly = await asOwner.query(api.tools.listAll, {
@@ -140,6 +141,15 @@ describe("tools RBAC", () => {
     expect(pausedOnly.page).toHaveLength(1);
     expect(pausedOnly.page[0]._id).toBe(drillId);
     expect(pausedOnly.page[0].ownerTrusted).toBe(false);
+    expect(pausedOnly.page[0].isOwner).toBe(true);
+
+    await expect(
+      asOwner.mutation(api.loans.create, {
+        toolId: drillId,
+        startAt: Date.UTC(2026, 2, 1),
+        endAt: Date.UTC(2026, 2, 3),
+      }),
+    ).rejects.toThrowError("Cannot borrow own tool");
 
     // Admin paginated queries reject non-admins and prevent self-demotion
     await expect(
@@ -160,6 +170,55 @@ describe("tools RBAC", () => {
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(adminUsers.page).toHaveLength(3);
+
+    // Search filters work across listAll, mine, listPaginated, and allLoansPaginated
+    const searchedAll = await asOwner.query(api.tools.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+      search: "circular",
+    });
+    expect(searchedAll.page).toHaveLength(1);
+    expect(searchedAll.page[0]._id).toBe(sawId);
+
+    const searchedMine = await asOwner.query(api.tools.mine, {
+      paginationOpts: { numItems: 10, cursor: null },
+      search: "circular",
+    });
+    expect(searchedMine.page).toHaveLength(0);
+
+    const searchedMyDrill = await asOwner.query(api.tools.mine, {
+      paginationOpts: { numItems: 10, cursor: null },
+      search: "cordless",
+    });
+    expect(searchedMyDrill.page).toHaveLength(1);
+    expect(searchedMyDrill.page[0]._id).toBe(drillId);
+
+    const searchedUsers = await asAdmin.query(api.users.listPaginated, {
+      paginationOpts: { numItems: 10, cursor: null },
+      search: "stranger",
+    });
+    expect(searchedUsers.page).toHaveLength(1);
+    expect(searchedUsers.page[0]._id).toBe(strangerId);
+
+    await asOwner.mutation(api.loans.create, {
+      toolId: sawId,
+      startAt: Date.UTC(2026, 1, 1),
+      endAt: Date.UTC(2026, 1, 3),
+    });
+    const searchedLoans = await asAdmin.query(api.loans.allLoansPaginated, {
+      paginationOpts: { numItems: 10, cursor: null },
+      search: "circular",
+    });
+    expect(searchedLoans.page).toHaveLength(1);
+    expect(searchedLoans.page[0].toolName).toBe("Circular saw");
+
+    const searchedLoansByUser = await asAdmin.query(
+      api.loans.allLoansPaginated,
+      {
+        paginationOpts: { numItems: 10, cursor: null },
+        search: "owner",
+      },
+    );
+    expect(searchedLoansByUser.page).toHaveLength(1);
   });
 });
 

@@ -107,9 +107,18 @@ export const listUsers = query({
 });
 
 export const listPaginated = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
-    return await ctx.db.query("users").paginate(args.paginationOpts);
+    const term = args.search?.trim();
+    const baseQuery = term
+      ? ctx.db
+          .query("users")
+          .withSearchIndex("search_name", (q) => q.search("name", term))
+      : ctx.db.query("users");
+    return await baseQuery.paginate(args.paginationOpts);
   },
 });

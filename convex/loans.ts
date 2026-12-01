@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import {
   assertLoanActor,
@@ -200,36 +201,98 @@ export const allLoans = query({
   },
 });
 
+async function enrichAdminLoans(ctx: QueryCtx, loans: Doc<"loans">[]) {
+  const now = Date.now();
+  return await Promise.all(
+    loans.map(async (loan) => {
+      const [tool, owner, borrower] = await Promise.all([
+        ctx.db.get(loan.toolId),
+        ctx.db.get(loan.ownerId),
+        ctx.db.get(loan.borrowerId),
+      ]);
+      return {
+        _id: loan._id,
+        toolName: tool?.name ?? "",
+        ownerName: owner?.name ?? "",
+        borrowerName: borrower?.name ?? "",
+        startAt: loan.startAt,
+        endAt: loan.endAt,
+        status: loan.status,
+        isOverdue: isOverdue(loan, now),
+      };
+    }),
+  );
+}
+
 export const allLoansPaginated = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
+    const term = args.search?.trim();
+    if (term) {
+      const [matchedTools, matchedUsers] = await Promise.all([
+        ctx.db
+          .query("tools")
+          .withSearchIndex("search_name", (q) => q.search("name", term))
+          .take(50),
+        ctx.db
+          .query("users")
+          .withSearchIndex("search_name", (q) => q.search("name", term))
+          .take(50),
+      ]);
+      const loanGroups = await Promise.all([
+        ...matchedTools.map((tool) =>
+          ctx.db
+            .query("loans")
+            .withIndex("by_tool", (q) => q.eq("toolId", tool._id))
+            .take(50),
+        ),
+        ...matchedUsers.flatMap((member) => [
+          ctx.db
+            .query("loans")
+            .withIndex("by_owner", (q) => q.eq("ownerId", member._id))
+            .take(50),
+          ctx.db
+            .query("loans")
+            .withIndex("by_borrower", (q) => q.eq("borrowerId", member._id))
+            .take(50),
+        ]),
+      ]);
+      const deduped = new Map<Id<"loans">, Doc<"loans">>();
+      for (const group of loanGroups) {
+        for (const loan of group) {
+          deduped.set(loan._id, loan);
+        }
+      }
+      const sorted = Array.from(deduped.values()).sort(
+        (a, b) => b._creationTime - a._creationTime,
+      );
+      const offset = args.paginationOpts.cursor
+        ? Number(args.paginationOpts.cursor)
+        : 0;
+      const safeOffset = Number.isFinite(offset) && offset >= 0 ? offset : 0;
+      const slice = sorted.slice(
+        safeOffset,
+        safeOffset + args.paginationOpts.numItems,
+      );
+      const nextOffset = safeOffset + slice.length;
+      return {
+        page: await enrichAdminLoans(ctx, slice),
+        isDone: nextOffset >= sorted.length,
+        continueCursor: String(nextOffset),
+      };
+    }
+
     const result = await ctx.db
       .query("loans")
       .order("desc")
       .paginate(args.paginationOpts);
-    const now = Date.now();
     return {
       ...result,
-      page: await Promise.all(
-        result.page.map(async (loan) => {
-          const [tool, owner, borrower] = await Promise.all([
-            ctx.db.get(loan.toolId),
-            ctx.db.get(loan.ownerId),
-            ctx.db.get(loan.borrowerId),
-          ]);
-          return {
-            _id: loan._id,
-            toolName: tool?.name ?? "",
-            ownerName: owner?.name ?? "",
-            borrowerName: borrower?.name ?? "",
-            startAt: loan.startAt,
-            endAt: loan.endAt,
-            status: loan.status,
-            isOverdue: isOverdue(loan, now),
-          };
-        }),
-      ),
+      page: await enrichAdminLoans(ctx, result.page),
     };
   },
 });
