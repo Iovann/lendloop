@@ -16,6 +16,10 @@ Subdirectory guides are read when work enters that directory. The scaffold creat
 variable names from `.env.example`, and domain names from the glossary. If one of those targets is
 missing, create it before relying on the pointer. Secret values are never in the repo.
 
+Read Next.js variables only through `lib/env.ts` (`publicEnv` / `serverEnv`). Convex functions read
+the typed `env` exported by `convex/_generated/server`, declared in `convex/convex.config.ts`. No
+other `process.env` reads.
+
 ## Non-negotiables
 
 1. **Server-side RBAC.** Every Convex write reloads its target and checks the caller. Treat the UI

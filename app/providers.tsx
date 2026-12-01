@@ -5,10 +5,9 @@ import { useAuth } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 
-const url = process.env.NEXT_PUBLIC_CONVEX_URL;
-if (!url) throw new Error("Missing NEXT_PUBLIC_CONVEX_URL");
+import { publicEnv } from "@/lib/env";
 
-const convex = new ConvexReactClient(url);
+const convex = new ConvexReactClient(publicEnv.convexUrl);
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
   return (
