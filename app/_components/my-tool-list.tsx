@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { XIcon } from "lucide-react";
 
@@ -13,6 +13,7 @@ import {
   LoadMoreButton,
 } from "@/app/_components/pagination-controls";
 import { Reveal } from "@/app/_components/reveal";
+import { SearchInput } from "@/app/_components/search-input";
 import { StatusMark } from "@/app/_components/status-mark";
 import { ToolForm, type EditableTool } from "@/app/_components/tool-form";
 import { Button } from "@/components/ui/button";
@@ -36,9 +37,11 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 export function MyToolList() {
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search.trim());
   const { results: tools, status, loadMore } = usePaginatedQuery(
     api.tools.mine,
-    {},
+    { search: deferredSearch || undefined },
     { initialNumItems: 8 },
   );
   const setAvailability = useMutation(api.tools.setAvailability);
@@ -59,105 +62,129 @@ export function MyToolList() {
     }
   }
 
-  if (status === "LoadingFirstPage") {
-    return <ListSkeleton count={3} className="h-20" />;
-  }
-
-  if (tools.length === 0) {
-    return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyTitle>No tools listed yet</EmptyTitle>
-          <EmptyDescription>
-            Add a tool from the toolboard to start lending.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          label="Search my tools"
+          placeholder="Search my tools..."
+        />
+      </div>
+
       <FieldError errors={[{ message: error }]} />
 
-      {tools.map((tool, index) => (
-        <Reveal key={tool._id} delay={Math.min(index * 0.03, 0.2)}>
-          <article className="flex flex-col gap-4 border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <CategoryGlyph category={tool.category} />
-              <div className="min-w-0">
-                <p className="break-words font-heading text-xl font-bold uppercase tracking-wide">
-                  {tool.name}
-                </p>
-                <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  {categoryMeta[tool.category].label} · {tool.neighborhood}
-                </p>
-              </div>
-            </div>
+      {status === "LoadingFirstPage" ? (
+        <ListSkeleton count={3} className="h-20" />
+      ) : tools.length === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyTitle>
+              {deferredSearch ? "No matching tools" : "No tools listed yet"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {deferredSearch
+                ? "No tools in your inventory match that search."
+                : "Add a tool from the toolboard to start lending."}
+            </EmptyDescription>
+          </EmptyHeader>
+          {deferredSearch && (
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setSearch("")}
+            >
+              Clear search
+            </Button>
+          )}
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {tools.map((tool, index) => (
+            <Reveal key={tool._id} delay={Math.min(index * 0.03, 0.2)}>
+              <article className="flex flex-col gap-4 border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <CategoryGlyph category={tool.category} />
+                  <div className="min-w-0">
+                    <p className="break-words font-heading text-xl font-bold uppercase tracking-wide">
+                      {tool.name}
+                    </p>
+                    <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                      {categoryMeta[tool.category].label} · {tool.neighborhood}
+                    </p>
+                  </div>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusMark availability={tool.availability} />
-              {tool.availability === "lent_out" ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11"
-                  disabled
-                  title="Availability returns to ready once the active loan is marked returned."
-                >
-                  Currently lent
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11"
-                  onClick={() =>
-                    run(() =>
-                      setAvailability({
-                        toolId: tool._id,
-                        availability:
-                          tool.availability === "available"
-                            ? "maintenance"
-                            : "available",
-                      }),
-                    )
-                  }
-                >
-                  {tool.availability === "available" ? "Pause" : "Mark ready"}
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                onClick={() =>
-                  setEditing({
-                    _id: tool._id,
-                    name: tool.name,
-                    category: tool.category,
-                    condition: tool.condition,
-                    description: tool.description,
-                    neighborhood: tool.neighborhood,
-                  })
-                }
-              >
-                Edit
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11 text-destructive hover:text-destructive"
-                onClick={() => setDeleting({ id: tool._id, name: tool.name })}
-              >
-                Delete
-              </Button>
-            </div>
-          </article>
-        </Reveal>
-      ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusMark availability={tool.availability} />
+                  {tool.availability === "lent_out" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      disabled
+                      title="Availability returns to ready once the active loan is marked returned."
+                    >
+                      Currently lent
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() =>
+                        run(() =>
+                          setAvailability({
+                            toolId: tool._id,
+                            availability:
+                              tool.availability === "available"
+                                ? "maintenance"
+                                : "available",
+                          }),
+                        )
+                      }
+                    >
+                      {tool.availability === "available"
+                        ? "Pause"
+                        : "Mark ready"}
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11"
+                    onClick={() =>
+                      setEditing({
+                        _id: tool._id,
+                        name: tool.name,
+                        category: tool.category,
+                        condition: tool.condition,
+                        description: tool.description,
+                        neighborhood: tool.neighborhood,
+                      })
+                    }
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11 text-destructive hover:text-destructive"
+                    onClick={() =>
+                      setDeleting({ id: tool._id, name: tool.name })
+                    }
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </article>
+            </Reveal>
+          ))}
 
-      <LoadMoreButton status={status} loadMore={loadMore} pageSize={8} />
+          <LoadMoreButton status={status} loadMore={loadMore} pageSize={8} />
+        </div>
+      )}
 
       <Dialog
         open={editing !== null}

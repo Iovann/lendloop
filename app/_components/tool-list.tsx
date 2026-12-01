@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { useConvexAuth, usePaginatedQuery } from "convex/react";
 
 import {
@@ -13,6 +13,7 @@ import {
   LoadMoreButton,
 } from "@/app/_components/pagination-controls";
 import { Reveal } from "@/app/_components/reveal";
+import { SearchInput } from "@/app/_components/search-input";
 import {
   SegmentedFilter,
   type FilterOption,
@@ -55,6 +56,8 @@ const availabilityOptions: ReadonlyArray<
 ];
 
 export function ToolList() {
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search.trim());
   const [category, setCategory] = useState<"all" | ToolCategory>("all");
   const [availability, setAvailability] = useState<"all" | ToolAvailability>(
     "all",
@@ -64,25 +67,31 @@ export function ToolList() {
     {
       category: category === "all" ? undefined : category,
       availability: availability === "all" ? undefined : availability,
+      search: deferredSearch || undefined,
     },
     { initialNumItems: 9 },
   );
   const { isAuthenticated } = useConvexAuth();
   const [formOpen, setFormOpen] = useState(false);
 
-  const hasFilter = category !== "all" || availability !== "all";
+  const hasFilter =
+    deferredSearch.length > 0 || category !== "all" || availability !== "all";
+
+  function resetAll() {
+    setSearch("");
+    setCategory("all");
+    setAvailability("all");
+  }
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 border-b border-border pb-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <SegmentedFilter
-            label="Category"
-            ariaLabel="Filter tools by category"
-            layoutId="tools-category-pill"
-            value={category}
-            options={categoryOptions}
-            onChange={setCategory}
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            label="Search tools"
+            placeholder="Search tools by name..."
           />
 
           <Dialog open={formOpen} onOpenChange={setFormOpen}>
@@ -105,6 +114,15 @@ export function ToolList() {
           </Dialog>
         </div>
 
+        <SegmentedFilter
+          label="Category"
+          ariaLabel="Filter tools by category"
+          layoutId="tools-category-pill"
+          value={category}
+          options={categoryOptions}
+          onChange={setCategory}
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SegmentedFilter
             label="Status"
@@ -120,10 +138,7 @@ export function ToolList() {
               variant="ghost"
               size="sm"
               className="min-h-11 font-mono text-xs uppercase tracking-widest text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                setCategory("all");
-                setAvailability("all");
-              }}
+              onClick={resetAll}
             >
               Reset filters
             </Button>
@@ -141,19 +156,12 @@ export function ToolList() {
             </EmptyTitle>
             <EmptyDescription>
               {hasFilter
-                ? "Try clearing your category or status filters."
+                ? "Try clearing your search, category, or status filters."
                 : "Be the first neighbour to list a tool others can borrow."}
             </EmptyDescription>
           </EmptyHeader>
           {hasFilter && (
-            <Button
-              variant="outline"
-              className="min-h-11"
-              onClick={() => {
-                setCategory("all");
-                setAvailability("all");
-              }}
-            >
+            <Button variant="outline" className="min-h-11" onClick={resetAll}>
               Clear filters
             </Button>
           )}
@@ -173,6 +181,7 @@ export function ToolList() {
                   neighborhood: tool.neighborhood,
                   ownerName: tool.ownerName,
                   ownerTrusted: tool.ownerTrusted,
+                  isOwner: tool.isOwner,
                 }}
                 canBorrow={isAuthenticated}
               />

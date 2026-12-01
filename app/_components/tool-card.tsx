@@ -45,6 +45,7 @@ export type ConnectedTool = {
   neighborhood: string;
   ownerName: string;
   ownerTrusted?: boolean;
+  isOwner?: boolean;
   description: string;
 };
 
@@ -139,8 +140,21 @@ export function ToolCard({
           </dl>
         </div>
 
-        <DialogFooter className="mx-0! mb-0! flex flex-col gap-2 rounded-none border-t border-border bg-muted/40 p-4 sm:flex-row sm:justify-end">
-          {canBorrow ? (
+        <DialogFooter className="mx-0! mb-0! flex flex-col gap-2 rounded-none border-t border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-end">
+          {tool.isOwner ? (
+            <>
+              <span className="mr-auto font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                Your tool
+              </span>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                render={<Link href="/my-tools" />}
+              >
+                Manage in My tools
+              </Button>
+            </>
+          ) : canBorrow ? (
             <Button
               variant="signal"
               className="min-h-11"
@@ -167,7 +181,8 @@ export function ToolCard({
       </DialogContent>
     </Dialog>
 
-    <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
+    {!tool.isOwner && (
+      <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
       <DialogContent
         showCloseButton={false}
         className="gap-0 rounded-sm border border-border bg-card p-0 sm:max-w-md"
@@ -196,7 +211,8 @@ export function ToolCard({
           <RequestForm toolId={tool.id} onDone={() => setRequestOpen(false)} />
         </div>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+    )}
     </>
   );
 }
