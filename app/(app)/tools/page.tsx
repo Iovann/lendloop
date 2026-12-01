@@ -1,10 +1,11 @@
 import { ProfileGate } from "@/app/_components/profile-gate";
+import { SignOutButton } from "@/app/_components/sign-out-button";
 import { ToolList } from "@/app/_components/tool-list";
 
 export default function ToolsPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6">
-      <header className="flex items-center justify-between gap-4 py-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 py-6">
         <span className="font-heading text-xl font-bold uppercase tracking-[0.18em]">
           LendLoop
         </span>
@@ -16,6 +17,7 @@ export default function ToolsPage() {
           <span>My tools</span>
           <span>Requests</span>
         </nav>
+        <SignOutButton />
       </header>
 
       <section className="border-y border-border py-10">
