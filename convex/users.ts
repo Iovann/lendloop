@@ -1,6 +1,11 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { requireAdmin } from "./lib";
+import { currentUser, requireAdmin } from "./lib";
+
+export const me = query({
+  args: {},
+  handler: async (ctx) => await currentUser(ctx),
+});
 
 export const ensureProfile = mutation({
   args: { name: v.string() },

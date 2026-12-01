@@ -1,5 +1,5 @@
-import { ToolCard } from "@/app/_components/tool-card";
-import { tools } from "./catalog";
+import { ProfileGate } from "@/app/_components/profile-gate";
+import { ToolList } from "@/app/_components/tool-list";
 
 export default function ToolsPage() {
   return (
@@ -31,11 +31,9 @@ export default function ToolsPage() {
       </section>
 
       <section className="py-10">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tools.map((tool) => (
-            <ToolCard key={tool.name} tool={tool} canBorrow={false} />
-          ))}
-        </div>
+        <ProfileGate>
+          <ToolList />
+        </ProfileGate>
       </section>
 
       <footer className="mt-auto border-t border-border py-8 font-mono text-xs text-muted-foreground">
