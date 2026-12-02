@@ -40,12 +40,29 @@ describe("tools RBAC", () => {
   test("public list projects name and category only", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedUser(t, "owner");
-    await t.run((ctx) =>
-      ctx.db.insert("tools", { ...toolFields, ownerId: owner, availability: "available" }),
-    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId: owner,
+        availability: "available",
+      });
+      await ctx.db.insert("tools", {
+        ...toolFields,
+        name: "Lent drill",
+        ownerId: owner,
+        availability: "lent_out",
+      });
+      await ctx.db.insert("tools", {
+        ...toolFields,
+        name: "Paused drill",
+        ownerId: owner,
+        availability: "maintenance",
+      });
+    });
 
     const tools = await t.query(api.tools.listPublic);
     expect(tools).toHaveLength(1);
+    expect(tools[0].name).toBe(toolFields.name);
     expect(Object.keys(tools[0]).sort()).toEqual(["category", "name"]);
   });
 

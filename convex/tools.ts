@@ -19,7 +19,10 @@ const toolFields = {
 export const listPublic = query({
   args: {},
   handler: async (ctx) => {
-    const tools = await ctx.db.query("tools").take(100);
+    const tools = await ctx.db
+      .query("tools")
+      .withIndex("by_availability", (q) => q.eq("availability", "available"))
+      .take(100);
     return tools.map(({ name, category }) => ({ name, category }));
   },
 });

@@ -124,9 +124,9 @@
       "parameters": {
         "fromEmail": "={{$env.LENDLOOP_FROM_EMAIL}}",
         "toEmail": "={{ $json.email_addresses?.[0]?.email_address }}",
-        "subject": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'LendLoop approved: ' : $('Resolve recipient').item.json.status === 'refused' ? 'LendLoop declined: ' : 'LendLoop request: ' }}{{ $('Resolve recipient').item.json.toolName }}",
+        "subject": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'LendLoop approved: ' : $('Resolve recipient').item.json.status === 'refused' ? 'LendLoop declined: ' : $('Resolve recipient').item.json.status === 'returned' ? 'LendLoop returned: ' : 'LendLoop request: ' }}{{ $('Resolve recipient').item.json.toolName }}",
         "emailFormat": "text",
-        "text": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'Your LendLoop borrow request has been approved.' : $('Resolve recipient').item.json.status === 'refused' ? 'Your LendLoop borrow request was declined.' : 'A LendLoop borrow request is waiting for you.' }} Tool: {{ $('Resolve recipient').item.json.toolName }}. Dates: {{ new Date($('Resolve recipient').item.json.startAt).toISOString().slice(0, 10) }} to {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}.",
+        "text": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'Your LendLoop borrow request has been approved.' : $('Resolve recipient').item.json.status === 'refused' ? 'Your LendLoop borrow request was declined.' : $('Resolve recipient').item.json.status === 'returned' ? 'A LendLoop loan has been marked as returned.' : 'A LendLoop borrow request is waiting for you.' }} Tool: {{ $('Resolve recipient').item.json.toolName }}. Dates: {{ new Date($('Resolve recipient').item.json.startAt).toISOString().slice(0, 10) }} to {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}.",
         "options": {}
       },
       "id": "lendloop-request-email",

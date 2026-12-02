@@ -108,12 +108,19 @@ export const markReturned = mutation({
     await ctx.db.patch(args.loanId, { status: "returned" });
     await ctx.db.patch(loan.toolId, { availability: "available" });
     const tool = await ctx.db.get(loan.toolId);
+    const counterpartId =
+      user._id === loan.borrowerId ? loan.ownerId : loan.borrowerId;
     await pushNotification(ctx, {
-      userId: user._id === loan.borrowerId ? loan.ownerId : loan.borrowerId,
+      userId: counterpartId,
       loanId: args.loanId,
       toolName: tool?.name ?? "",
       kind: "loan_returned",
       eventId: `${args.loanId}:returned`,
+    });
+    await ctx.scheduler.runAfter(0, internal.automation.dispatchRequestEvent, {
+      eventId: `${args.loanId}:returned`,
+      loanId: args.loanId,
+      audience: user._id === loan.borrowerId ? "owner" : "borrower",
     });
     return null;
   },
