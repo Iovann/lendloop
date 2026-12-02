@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import {
   categoryValidator,
   availabilityValidator,
@@ -131,11 +132,23 @@ export const update = mutation({
   },
 });
 
+async function assertNoActiveLoans(ctx: MutationCtx, toolId: Id<"tools">) {
+  const loans = await ctx.db
+    .query("loans")
+    .withIndex("by_tool", (q) => q.eq("toolId", toolId))
+    .collect();
+  const hasActive = loans.some(
+    (loan) => loan.status === "pending" || loan.status === "approved",
+  );
+  if (hasActive) throw new Error("Tool has active loans");
+}
+
 export const remove = mutation({
   args: { toolId: v.id("tools") },
   returns: v.null(),
   handler: async (ctx, args) => {
     await assertToolOwner(ctx, args.toolId);
+    await assertNoActiveLoans(ctx, args.toolId);
     await ctx.db.delete(args.toolId);
     return null;
   },
@@ -146,6 +159,9 @@ export const removeByAdmin = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
+    const tool = await ctx.db.get(args.toolId);
+    if (!tool) throw new Error("Not found");
+    await assertNoActiveLoans(ctx, args.toolId);
     await ctx.db.delete(args.toolId);
     return null;
   },
@@ -155,7 +171,10 @@ export const setAvailability = mutation({
   args: { toolId: v.id("tools"), availability: availabilityValidator },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await assertToolOwner(ctx, args.toolId);
+    const { tool } = await assertToolOwner(ctx, args.toolId);
+    if (tool.availability === "lent_out" || args.availability === "lent_out") {
+      throw new Error("Invalid availability transition");
+    }
     await ctx.db.patch(args.toolId, { availability: args.availability });
     return null;
   },

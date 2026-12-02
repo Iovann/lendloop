@@ -22,7 +22,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const crypto = require('crypto');\nconst headers = $json.headers || {};\nconst bodyText = JSON.stringify($json.body || {});\nconst timestamp = headers['x-lendloop-timestamp'];\nconst provided = (headers['x-lendloop-signature'] || '').replace(/^sha256=/, '');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!timestamp || !provided || !secret) throw new Error('Missing signature material');\nconst elapsed = Math.abs(Date.now() - Number(timestamp));\nif (!Number.isFinite(Number(timestamp)) || elapsed > 5 * 60_000) throw new Error('Stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(`${timestamp}.${bodyText}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(provided);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid signature');\nconst event = $json.body;\nconst eventId = String(event.eventId || '');\nconst loanId = String(event.loanId || '');\nconst kind = String(event.kind || 'request');\nconst audience = String(event.audience || 'owner');\nif (!eventId || !loanId) throw new Error('Invalid event');\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=${encodeURIComponent(audience)}`;\nconst recipientPayload = `${loanId}.${audience}`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind, audience,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` }\n} }];"
+        "jsCode": "const crypto = require('crypto');\nconst headers = $json.headers || {};\nconst bodyText = JSON.stringify($json.body || {});\nconst timestamp = headers['x-lendloop-timestamp'];\nconst provided = (headers['x-lendloop-signature'] || '').replace(/^sha256=/, '');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!timestamp || !provided || !secret) throw new Error('Missing signature material');\nconst elapsed = Math.abs(Date.now() - Number(timestamp));\nif (!Number.isFinite(Number(timestamp)) || elapsed > 5 * 60_000) throw new Error('Stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(`${timestamp}.${bodyText}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(provided);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid signature');\nconst event = $json.body;\nconst eventId = String(event.eventId || '');\nconst loanId = String(event.loanId || '');\nconst kind = String(event.kind || 'request');\nconst audience = String(event.audience || 'owner');\nif (!eventId || !loanId) throw new Error('Invalid event');\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=${encodeURIComponent(audience)}`;\nconst recipientPayload = `${loanId}.${audience}`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nconst failBody = JSON.stringify({ eventId, kind, loanId, status: 'failed', sentAt: Date.now() });\nconst failTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind, audience,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` },\n  failBody,\n  failHeaders: { 'x-lendloop-timestamp': failTimestamp, 'x-lendloop-signature': `sha256=${sign(`${failTimestamp}.${failBody}`)}` }\n} }];"
       },
       "id": "lendloop-request-verify",
       "name": "Verify and sign",
@@ -61,8 +61,13 @@
         "conditions": {
           "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
           "combinator": "and",
-          "rules": [
-            { "id": "claimed", "type": "boolean", "operator": "true", "leftValue": "={{ $json.claimed }}", "rightValue": "" }
+          "conditions": [
+            {
+              "id": "claimed",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
           ]
         },
         "options": {}
@@ -93,13 +98,15 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "position": [880, 0]
     },
     {
       "parameters": {
         "method": "GET",
         "url": "=https://api.clerk.com/v1/users/{{ $json.clerkId }}",
-        "authentication": "genericHeaderAuth",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "options": {}
       },
       "id": "lendloop-request-clerk",
@@ -109,6 +116,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "credentials": { "httpHeaderAuth": { "name": "Clerk API" } },
       "position": [1100, 0]
     },
@@ -117,6 +125,7 @@
         "fromEmail": "={{$env.LENDLOOP_FROM_EMAIL}}",
         "toEmail": "={{ $json.email_addresses?.[0]?.email_address }}",
         "subject": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'LendLoop approved: ' : $('Resolve recipient').item.json.status === 'refused' ? 'LendLoop declined: ' : 'LendLoop request: ' }}{{ $('Resolve recipient').item.json.toolName }}",
+        "emailFormat": "text",
         "text": "={{ $('Resolve recipient').item.json.status === 'approved' ? 'Your LendLoop borrow request has been approved.' : $('Resolve recipient').item.json.status === 'refused' ? 'Your LendLoop borrow request was declined.' : 'A LendLoop borrow request is waiting for you.' }} Tool: {{ $('Resolve recipient').item.json.toolName }}. Dates: {{ new Date($('Resolve recipient').item.json.startAt).toISOString().slice(0, 10) }} to {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}.",
         "options": {}
       },
@@ -127,6 +136,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "credentials": { "smtp": { "name": "LendLoop SMTP" } },
       "position": [1320, 0]
     },
@@ -163,6 +173,43 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [880, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Verify and sign').item.json.failHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Verify and sign').item.json.failHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Verify and sign').item.json.failBody }}",
+        "options": {}
+      },
+      "id": "lendloop-request-writeback-failed",
+      "name": "Write back failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [1540, 220]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "throw new Error('LendLoop request notification failed after retries');"
+      },
+      "id": "lendloop-request-fail",
+      "name": "Fail execution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 220]
     }
   ],
   "connections": {
@@ -175,8 +222,24 @@
         [{ "node": "Replay ignored", "type": "main", "index": 0 }]
       ]
     },
-    "Resolve recipient": { "main": [[{ "node": "Clerk user", "type": "main", "index": 0 }]] },
-    "Clerk user": { "main": [[{ "node": "Send email", "type": "main", "index": 0 }]] },
-    "Send email": { "main": [[{ "node": "Write back sent", "type": "main", "index": 0 }]] }
+    "Resolve recipient": {
+      "main": [
+        [{ "node": "Clerk user", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Clerk user": {
+      "main": [
+        [{ "node": "Send email", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [{ "node": "Write back sent", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Write back failed": { "main": [[{ "node": "Fail execution", "type": "main", "index": 0 }]] }
   }
 }

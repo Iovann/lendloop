@@ -154,6 +154,10 @@ export function ToolCard({
                 Manage in My tools
               </Button>
             </>
+          ) : tool.availability === "maintenance" ? (
+            <span className="mr-auto font-mono text-xs uppercase tracking-widest text-muted-foreground">
+              Paused by owner
+            </span>
           ) : canBorrow ? (
             <Button
               variant="signal"
@@ -181,7 +185,7 @@ export function ToolCard({
       </DialogContent>
     </Dialog>
 
-    {!tool.isOwner && (
+    {!tool.isOwner && tool.availability !== "maintenance" && (
       <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
       <DialogContent
         showCloseButton={false}

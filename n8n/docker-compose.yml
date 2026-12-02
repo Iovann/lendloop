@@ -14,11 +14,22 @@ services:
       - TZ=UTC
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
       - AUTOMATION_HMAC_SECRET=${AUTOMATION_HMAC_SECRET}
       - CONVEX_SITE_URL=${CONVEX_SITE_URL}
       - LENDLOOP_FROM_EMAIL=${LENDLOOP_FROM_EMAIL}
     volumes:
       - n8n_data:/home/node/.n8n
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: lendloop-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+      - "1025:1025"
 
 volumes:
   n8n_data:

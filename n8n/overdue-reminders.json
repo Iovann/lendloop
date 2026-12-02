@@ -65,7 +65,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const crypto = require('crypto');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nconst loan = $json;\nconst loanId = String(loan.loanId || '');\nif (!loanId) throw new Error('Missing loan id');\nconst day = new Date().toISOString().slice(0, 10);\nconst eventId = `overdue:${loanId}:${day}`;\nconst kind = 'reminder';\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=borrower`;\nconst recipientPayload = `${loanId}.borrower`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` }\n} }];"
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nconst loan = $json;\nconst loanId = String(loan.loanId || '');\nif (!loanId) throw new Error('Missing loan id');\nconst day = new Date().toISOString().slice(0, 10);\nconst eventId = `overdue:${loanId}:${day}`;\nconst kind = 'reminder';\n$execution.customData.set('eventId', eventId);\n$execution.customData.set('loanId', loanId);\n$execution.customData.set('kind', kind);\nconst sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');\nconst claimBody = JSON.stringify({ eventId, kind, loanId });\nconst claimTimestamp = String(Date.now());\nconst recipientQuery = `loanId=${encodeURIComponent(loanId)}&audience=borrower`;\nconst recipientPayload = `${loanId}.borrower`;\nconst recipientTimestamp = String(Date.now());\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'sent', sentAt: Date.now() });\nconst writeTimestamp = String(Date.now());\nconst failBody = JSON.stringify({ eventId, kind, loanId, status: 'failed', sentAt: Date.now() });\nconst failTimestamp = String(Date.now());\nreturn [{ json: {\n  eventId, loanId, kind,\n  claimBody,\n  claimHeaders: { 'x-lendloop-timestamp': claimTimestamp, 'x-lendloop-signature': `sha256=${sign(`${claimTimestamp}.${claimBody}`)}` },\n  recipientQuery,\n  recipientHeaders: { 'x-lendloop-timestamp': recipientTimestamp, 'x-lendloop-signature': `sha256=${sign(`${recipientTimestamp}.${recipientPayload}`)}` },\n  writeBody,\n  writeHeaders: { 'x-lendloop-timestamp': writeTimestamp, 'x-lendloop-signature': `sha256=${sign(`${writeTimestamp}.${writeBody}`)}` },\n  failBody,\n  failHeaders: { 'x-lendloop-timestamp': failTimestamp, 'x-lendloop-signature': `sha256=${sign(`${failTimestamp}.${failBody}`)}` }\n} }];"
       },
       "id": "lendloop-overdue-build",
       "name": "Build reminder",
@@ -104,8 +104,13 @@
         "conditions": {
           "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
           "combinator": "and",
-          "rules": [
-            { "id": "claimed", "type": "boolean", "operator": "true", "leftValue": "={{ $json.claimed }}", "rightValue": "" }
+          "conditions": [
+            {
+              "id": "claimed",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
           ]
         },
         "options": {}
@@ -136,13 +141,15 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "position": [1540, 0]
     },
     {
       "parameters": {
         "method": "GET",
         "url": "=https://api.clerk.com/v1/users/{{ $json.clerkId }}",
-        "authentication": "genericHeaderAuth",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "options": {}
       },
       "id": "lendloop-overdue-clerk",
@@ -152,6 +159,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "credentials": { "httpHeaderAuth": { "name": "Clerk API" } },
       "position": [1760, 0]
     },
@@ -160,6 +168,7 @@
         "fromEmail": "={{$env.LENDLOOP_FROM_EMAIL}}",
         "toEmail": "={{ $json.email_addresses?.[0]?.email_address }}",
         "subject": "=LendLoop reminder: {{ $('Resolve recipient').item.json.toolName }}",
+        "emailFormat": "text",
         "text": "=Your loan of {{ $('Resolve recipient').item.json.toolName }} was due on {{ new Date($('Resolve recipient').item.json.endAt).toISOString().slice(0, 10) }}. Please return it or contact the owner.",
         "options": {}
       },
@@ -170,6 +179,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "credentials": { "smtp": { "name": "LendLoop SMTP" } },
       "position": [1980, 0]
     },
@@ -206,6 +216,43 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [1540, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_SITE_URL}}/automation/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-lendloop-timestamp", "value": "={{ $('Build reminder').item.json.failHeaders['x-lendloop-timestamp'] }}" },
+            { "name": "x-lendloop-signature", "value": "={{ $('Build reminder').item.json.failHeaders['x-lendloop-signature'] }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Build reminder').item.json.failBody }}",
+        "options": {}
+      },
+      "id": "lendloop-overdue-writeback-failed",
+      "name": "Write back failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [2200, 220]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "throw new Error('LendLoop overdue reminder failed after retries');"
+      },
+      "id": "lendloop-overdue-fail",
+      "name": "Fail execution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2420, 220]
     }
   ],
   "connections": {
@@ -221,8 +268,24 @@
         [{ "node": "Already sent today", "type": "main", "index": 0 }]
       ]
     },
-    "Resolve recipient": { "main": [[{ "node": "Clerk user", "type": "main", "index": 0 }]] },
-    "Clerk user": { "main": [[{ "node": "Send email", "type": "main", "index": 0 }]] },
-    "Send email": { "main": [[{ "node": "Write back sent", "type": "main", "index": 0 }]] }
+    "Resolve recipient": {
+      "main": [
+        [{ "node": "Clerk user", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Clerk user": {
+      "main": [
+        [{ "node": "Send email", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [{ "node": "Write back sent", "type": "main", "index": 0 }],
+        [{ "node": "Write back failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Write back failed": { "main": [[{ "node": "Fail execution", "type": "main", "index": 0 }]] }
   }
 }

@@ -24,6 +24,9 @@ export const create = mutation({
     const tool = await ctx.db.get(args.toolId);
     if (!tool) throw new Error("Not found");
     if (tool.ownerId === user._id) throw new Error("Cannot borrow own tool");
+    if (tool.availability === "maintenance") {
+      throw new Error("Tool is paused");
+    }
     if (!validRange(args.startAt, args.endAt)) throw new Error("Invalid dates");
 
     const existing = await ctx.db
@@ -116,28 +119,6 @@ export const markReturned = mutation({
   },
 });
 
-export const myLoans = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await requireUser(ctx);
-    return await ctx.db
-      .query("loans")
-      .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
-      .collect();
-  },
-});
-
-export const incomingLoans = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await requireUser(ctx);
-    return await ctx.db
-      .query("loans")
-      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-      .collect();
-  },
-});
-
 export const forMe = query({
   args: {
     paginationOpts: paginationOptsValidator,
@@ -190,14 +171,6 @@ export const forMe = query({
         }),
       ),
     };
-  },
-});
-
-export const allLoans = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireAdmin(ctx);
-    return await ctx.db.query("loans").collect();
   },
 });
 
@@ -294,17 +267,6 @@ export const allLoansPaginated = query({
       ...result,
       page: await enrichAdminLoans(ctx, result.page),
     };
-  },
-});
-
-export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await requireUser(ctx);
-    const loans = await ctx.db.query("loans").collect();
-    return loans.filter(
-      (loan) => loan.borrowerId === user._id || loan.ownerId === user._id,
-    );
   },
 });
 

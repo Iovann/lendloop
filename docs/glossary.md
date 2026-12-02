@@ -10,13 +10,15 @@ and `category`.
 
 ## Lender / Owner
 
-The user who listed a tool (`ownerId`). Only the owner may edit or delete the listing, respond to a
-request on it, or mark its loan returned.
+The user who listed a tool (`ownerId`). Only the owner may edit or delete the listing, toggle its
+availability between `available` and `maintenance`, or approve/refuse a request on it. Either the
+owner or the borrower may mark an approved loan returned.
 
 ## Borrower
 
-The user who requests a tool for a date range (`borrowerId`). A borrower may create a request and see
-its status, and cannot borrow their own tool.
+The user who requests a tool for a date range (`borrowerId`). A borrower may create a request on an
+available or lent-out tool (for non-overlapping dates), see its status, and mark an approved loan
+returned. A borrower cannot borrow their own tool.
 
 ## Loan request
 

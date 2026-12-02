@@ -98,14 +98,6 @@ export const bootstrapAdmin = internalMutation({
   },
 });
 
-export const listUsers = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireAdmin(ctx);
-    return await ctx.db.query("users").collect();
-  },
-});
-
 export const listPaginated = query({
   args: {
     paginationOpts: paginationOptsValidator,

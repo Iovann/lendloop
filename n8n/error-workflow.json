@@ -16,7 +16,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const crypto = require('crypto');\nconst execution = $json.execution || {};\nconst custom = execution.customData || {};\nconst eventId = String(custom.eventId || execution.id || 'unknown');\nconst loanId = String(custom.loanId || '');\nconst kind = String(custom.kind || 'request');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!secret) throw new Error('Missing automation secret');\nconsole.log('LendLoop automation failed', { workflowId: $json.workflow?.id, nodeName: $json.error?.node?.name, eventId });\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'failed', sentAt: Date.now() });\nconst timestamp = String(Date.now());\nconst signature = `sha256=${crypto.createHmac('sha256', secret).update(`${timestamp}.${writeBody}`).digest('hex')}`;\nreturn [{ json: { eventId, loanId, writeBody, timestamp, signature } }];"
+        "jsCode": "const crypto = require('crypto');\nconst execution = $json.execution || {};\nconst custom = execution.customData || {};\nconst eventId = String(custom.eventId || execution.id || 'unknown');\nconst loanId = String(custom.loanId || '');\nconst kind = String(custom.kind || 'request');\nconst secret = $env.AUTOMATION_HMAC_SECRET;\nif (!secret) throw new Error('Missing automation secret');\nconsole.log('LendLoop automation failed', { workflowId: $json.workflow?.id, nodeName: execution.error?.node?.name || execution.lastNodeExecuted, eventId });\nconst writeBody = JSON.stringify({ eventId, kind, loanId, status: 'failed', sentAt: Date.now() });\nconst timestamp = String(Date.now());\nconst signature = `sha256=${crypto.createHmac('sha256', secret).update(`${timestamp}.${writeBody}`).digest('hex')}`;\nreturn [{ json: { eventId, loanId, writeBody, timestamp, signature } }];"
       },
       "id": "lendloop-error-build",
       "name": "Build failed event",
@@ -29,8 +29,13 @@
         "conditions": {
           "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
           "combinator": "and",
-          "rules": [
-            { "id": "has-loan", "type": "string", "operator": "notEmpty", "leftValue": "={{ $json.loanId }}", "rightValue": "" }
+          "conditions": [
+            {
+              "id": "has-loan",
+              "leftValue": "={{ $json.loanId }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
           ]
         },
         "options": {}

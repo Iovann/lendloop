@@ -6,15 +6,17 @@ import {
   categories,
   CategoryGlyph,
   categoryMeta,
+  type ToolCategory,
 } from "@/app/_components/category";
 import { SegmentedFilter } from "@/app/_components/segmented-filter";
-import type { PublicTool } from "@/app/(public)/catalog";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
+
+export type PublicTool = { name: string; category: ToolCategory };
 
 const categoryOptions = [
   { value: "all" as const, label: "All" },
@@ -57,9 +59,9 @@ export function Toolboard({ tools }: { tools: PublicTool[] }) {
       ) : (
         <div className="pegboard overflow-hidden rounded-lg border border-border">
           <ul className="grid sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((tool) => (
+            {visible.map((tool, index) => (
               <li
-                key={tool.name}
+                key={`${tool.category}-${tool.name}-${index}`}
                 className="group/row relative flex items-center gap-3 overflow-hidden border-b border-r border-border/70 px-4 py-4 transition-colors duration-200 ease-apple hover:bg-muted/60"
               >
                 <span

@@ -220,6 +220,80 @@ describe("tools RBAC", () => {
     );
     expect(searchedLoansByUser.page).toHaveLength(1);
   });
+
+  test("setAvailability rejects lent_out transitions and removal blocks active loans", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, "owner");
+    await seedUser(t, "borrower");
+    await seedUser(t, "admin", "admin");
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asBorrower = t.withIdentity({ subject: "borrower" });
+    const asAdmin = t.withIdentity({ subject: "admin" });
+
+    const toolId = await asOwner.mutation(api.tools.create, toolFields);
+
+    // Owner cannot manually set availability to lent_out
+    await expect(
+      asOwner.mutation(api.tools.setAvailability, {
+        toolId,
+        availability: "lent_out",
+      }),
+    ).rejects.toThrowError("Invalid availability transition");
+
+    // Pending loan blocks deletion by owner and admin
+    const loanId = await asBorrower.mutation(api.loans.create, {
+      toolId,
+      startAt: Date.UTC(2026, 3, 1),
+      endAt: Date.UTC(2026, 3, 3),
+    });
+    await expect(
+      asOwner.mutation(api.tools.remove, { toolId }),
+    ).rejects.toThrowError("Tool has active loans");
+    await expect(
+      asAdmin.mutation(api.tools.removeByAdmin, { toolId }),
+    ).rejects.toThrowError("Tool has active loans");
+
+    // Approved loan makes tool lent_out; cannot toggle availability or remove
+    await asOwner.mutation(api.loans.respond, { loanId, decision: "approved" });
+    await expect(
+      asOwner.mutation(api.tools.setAvailability, {
+        toolId,
+        availability: "available",
+      }),
+    ).rejects.toThrowError("Invalid availability transition");
+    await expect(
+      asOwner.mutation(api.tools.remove, { toolId }),
+    ).rejects.toThrowError("Tool has active loans");
+    await expect(
+      asAdmin.mutation(api.tools.removeByAdmin, { toolId }),
+    ).rejects.toThrowError("Tool has active loans");
+
+    // Once returned, removal succeeds and a second removeByAdmin throws Not found
+    await asOwner.mutation(api.loans.markReturned, { loanId });
+    await asAdmin.mutation(api.tools.removeByAdmin, { toolId });
+    expect(await t.run((ctx) => ctx.db.get(toolId))).toBeNull();
+    await expect(
+      asAdmin.mutation(api.tools.removeByAdmin, { toolId }),
+    ).rejects.toThrowError("Not found");
+
+    // Refused loan does not block owner removal
+    const tool2Id = await asOwner.mutation(api.tools.create, {
+      ...toolFields,
+      name: "Hammer drill",
+    });
+    const refusedLoanId = await asBorrower.mutation(api.loans.create, {
+      toolId: tool2Id,
+      startAt: Date.UTC(2026, 4, 1),
+      endAt: Date.UTC(2026, 4, 3),
+    });
+    await asOwner.mutation(api.loans.respond, {
+      loanId: refusedLoanId,
+      decision: "refused",
+    });
+    await asOwner.mutation(api.tools.remove, { toolId: tool2Id });
+    expect(await t.run((ctx) => ctx.db.get(tool2Id))).toBeNull();
+  });
 });
 
 describe("loans", () => {
@@ -323,6 +397,146 @@ describe("loans", () => {
         isOwner: false,
       }),
     ).rejects.toThrowError("Unauthorized");
+  });
+
+  test("loan transitions and actor RBAC enforce owner/borrower rules", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    await seedUser(t, "borrower");
+    await seedUser(t, "stranger");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "available",
+      }),
+    );
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asBorrower = t.withIdentity({ subject: "borrower" });
+    const asStranger = t.withIdentity({ subject: "stranger" });
+    const asGhost = t.withIdentity({ subject: "ghost" });
+
+    const loanId = await asBorrower.mutation(api.loans.create, {
+      toolId,
+      startAt: Date.UTC(2026, 5, 1),
+      endAt: Date.UTC(2026, 5, 3),
+    });
+
+    // Unauthenticated/unprofiled, stranger, and borrower cannot respond
+    await expect(
+      asGhost.mutation(api.loans.respond, { loanId, decision: "refused" }),
+    ).rejects.toThrowError("Unauthorized");
+    await expect(
+      asStranger.mutation(api.loans.respond, { loanId, decision: "approved" }),
+    ).rejects.toThrowError("Forbidden");
+    await expect(
+      asBorrower.mutation(api.loans.respond, { loanId, decision: "approved" }),
+    ).rejects.toThrowError("Forbidden");
+
+    // Cannot mark a pending loan returned
+    await expect(
+      asOwner.mutation(api.loans.markReturned, { loanId }),
+    ).rejects.toThrowError("Invalid transition");
+
+    // Owner approves; responding again is rejected
+    await asOwner.mutation(api.loans.respond, { loanId, decision: "approved" });
+    await expect(
+      asOwner.mutation(api.loans.respond, { loanId, decision: "refused" }),
+    ).rejects.toThrowError("Invalid transition");
+
+    // Stranger cannot mark returned; owner can mark returned and restores availability
+    await expect(
+      asStranger.mutation(api.loans.markReturned, { loanId }),
+    ).rejects.toThrowError("Forbidden");
+    await asOwner.mutation(api.loans.markReturned, { loanId });
+    expect((await t.run((ctx) => ctx.db.get(loanId)))?.status).toBe("returned");
+    expect((await t.run((ctx) => ctx.db.get(toolId)))?.availability).toBe(
+      "available",
+    );
+    expect(await asBorrower.query(api.notifications.unreadCount)).toBe(2);
+
+    // Returning again is rejected
+    await expect(
+      asBorrower.mutation(api.loans.markReturned, { loanId }),
+    ).rejects.toThrowError("Invalid transition");
+
+    // Refused loan cannot be responded to again or marked returned
+    const refusedLoanId = await asBorrower.mutation(api.loans.create, {
+      toolId,
+      startAt: Date.UTC(2026, 5, 10),
+      endAt: Date.UTC(2026, 5, 12),
+    });
+    await asOwner.mutation(api.loans.respond, {
+      loanId: refusedLoanId,
+      decision: "refused",
+    });
+    await expect(
+      asOwner.mutation(api.loans.respond, {
+        loanId: refusedLoanId,
+        decision: "approved",
+      }),
+    ).rejects.toThrowError("Invalid transition");
+    await expect(
+      asOwner.mutation(api.loans.markReturned, { loanId: refusedLoanId }),
+    ).rejects.toThrowError("Invalid transition");
+  });
+
+  test("rejects borrowing paused tools and concurrent overlapping requests", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    await seedUser(t, "borrower-a");
+    await seedUser(t, "borrower-b");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "maintenance",
+      }),
+    );
+
+    const asOwner = t.withIdentity({ subject: "owner" });
+    const asBorrowerA = t.withIdentity({ subject: "borrower-a" });
+    const asBorrowerB = t.withIdentity({ subject: "borrower-b" });
+
+    // Paused tool cannot be borrowed
+    await expect(
+      asBorrowerA.mutation(api.loans.create, {
+        toolId,
+        startAt: Date.UTC(2026, 6, 1),
+        endAt: Date.UTC(2026, 6, 3),
+      }),
+    ).rejects.toThrowError("Tool is paused");
+
+    // Re-enable tool and run overlapping concurrent requests
+    await asOwner.mutation(api.tools.setAvailability, {
+      toolId,
+      availability: "available",
+    });
+
+    const results = await Promise.allSettled([
+      asBorrowerA.mutation(api.loans.create, {
+        toolId,
+        startAt: Date.UTC(2026, 6, 1),
+        endAt: Date.UTC(2026, 6, 4),
+      }),
+      asBorrowerB.mutation(api.loans.create, {
+        toolId,
+        startAt: Date.UTC(2026, 6, 2),
+        endAt: Date.UTC(2026, 6, 5),
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      message: expect.stringContaining("Dates unavailable"),
+    });
+
+    const storedLoans = await t.run((ctx) => ctx.db.query("loans").collect());
+    expect(storedLoans).toHaveLength(1);
   });
 });
 

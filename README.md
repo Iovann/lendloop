@@ -82,10 +82,10 @@ To run the local n8n stack:
 
 1. Copy `n8n/.env.example` to `n8n/.env` and set `AUTOMATION_HMAC_SECRET`, `CONVEX_SITE_URL`, and `LENDLOOP_FROM_EMAIL`.
 2. Set `AUTOMATION_HMAC_SECRET` and `N8N_WEBHOOK_URL` on the Convex deployment (`npx convex env set ...`).
-3. Run `docker compose up -d` inside `n8n/`, import the three JSON workflows, bind the `Clerk API` and `LendLoop SMTP` credentials, and select `LendLoop — Error workflow` in each workflow's settings.
+3. Run `docker compose up -d` inside `n8n/` to start n8n (`http://localhost:5678`) and Mailpit (`http://localhost:8025`), import the three JSON workflows, bind the `Clerk API` and `LendLoop SMTP` credentials, publish `LendLoop — Error workflow` first, then select it in each main workflow's settings and activate them.
 
 ## What I would change for production
 
 - Sync Clerk user deletion and role changes with a webhook instead of relying on a one-time admin bootstrap.
 - Add rate limiting on the public query and on loan creation.
-- Add a concurrency regression test for overlapping borrow requests under Convex optimistic concurrency control.
+- Replace Mailpit in `n8n/docker-compose.yml` with a production SMTP provider.

@@ -148,7 +148,7 @@ export function LoanList({ mode }: { mode: "incoming" | "borrowed" }) {
                   </Button>
                 </>
               )}
-              {mode === "borrowed" && loan.status === "approved" && (
+              {loan.status === "approved" && (
                 <Button
                   variant="outline"
                   className="min-h-11"
