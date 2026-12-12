@@ -68,9 +68,9 @@ describe("tools RBAC", () => {
 
   test("owner writes allowed, non-owner rejected, admin allowed", async () => {
     const t = convexTest(schema, modules);
-    const ownerId = await seedUser(t, "owner");
-    const strangerId = await seedUser(t, "stranger");
-    const adminId = await seedUser(t, "admin", "admin");
+    await seedUser(t, "owner");
+    await seedUser(t, "stranger");
+    await seedUser(t, "admin", "admin");
 
     const asOwner = t.withIdentity({ subject: "owner" });
     const toolId = await asOwner.mutation(api.tools.create, toolFields);
@@ -96,7 +96,12 @@ describe("tools RBAC", () => {
     const asAdmin = t.withIdentity({ subject: "admin" });
     await asAdmin.mutation(api.tools.removeByAdmin, { toolId });
     expect(await t.run((ctx) => ctx.db.get(toolId))).toBeNull();
-    expect([ownerId, strangerId, adminId].length).toBe(3);
+    const roles = await t.run((ctx) => ctx.db.query("users").collect());
+    expect(roles.map((user) => `${user.clerkId}:${user.role}`).sort()).toEqual([
+      "admin:admin",
+      "owner:user",
+      "stranger:user",
+    ]);
   });
 
   test("setAvailability and listAll filters + ownerTrusted work with RBAC", async () => {
@@ -1054,5 +1059,264 @@ describe("in-app notifications", () => {
     await expect(t.query(api.notifications.unreadCount)).rejects.toThrowError(
       "Unauthorized",
     );
+  });
+});
+
+describe("request event dispatch", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function seedLoan(t: ReturnType<typeof convexTest>) {
+    const ownerId = await seedUser(t, "owner");
+    const borrowerId = await seedUser(t, "borrower");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "available",
+      }),
+    );
+    const loanId = await t.run((ctx) =>
+      ctx.db.insert("loans", {
+        toolId,
+        ownerId,
+        borrowerId,
+        startAt: Date.UTC(2026, 0, 10),
+        endAt: Date.UTC(2026, 0, 12),
+        status: "pending",
+      }),
+    );
+    return { ownerId, borrowerId, loanId };
+  }
+
+  test("throws when the automation env is missing", async () => {
+    const t = convexTest(schema, modules);
+    const { loanId } = await seedLoan(t);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      t.action(internal.automation.dispatchRequestEvent, {
+        eventId: "loan:requested",
+        loanId,
+        audience: "owner",
+      }),
+    ).rejects.toThrowError("Automation misconfigured");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("posts a signed minimal payload to the n8n webhook", async () => {
+    const secret = "shared-secret";
+    const url = "https://n8n.test/webhook/lendloop-request";
+    vi.stubEnv("AUTOMATION_HMAC_SECRET", secret);
+    vi.stubEnv("N8N_WEBHOOK_URL", url);
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const t = convexTest(schema, modules);
+    const { loanId } = await seedLoan(t);
+    await t.action(internal.automation.dispatchRequestEvent, {
+      eventId: `${loanId}:requested`,
+      loanId,
+      audience: "owner",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(calledUrl).toBe(url);
+    expect(calledInit.method).toBe("POST");
+
+    const headers = calledInit.headers as Record<string, string>;
+    const body = calledInit.body as string;
+    expect(JSON.parse(body)).toMatchObject({
+      eventId: `${loanId}:requested`,
+      kind: "request",
+      loanId,
+      audience: "owner",
+    });
+    expect(body).not.toContain("@");
+
+    const request = new Request(url, {
+      method: "POST",
+      headers: {
+        "x-lendloop-timestamp": headers["x-lendloop-timestamp"],
+        "x-lendloop-signature": headers["x-lendloop-signature"],
+      },
+    });
+    expect(
+      await verifyWebhook(request, secret, body, Date.now()),
+    ).toBe(true);
+    expect(
+      await verifyWebhook(request, "other-secret", body, Date.now()),
+    ).toBe(false);
+  });
+
+  test("throws when n8n rejects the webhook", async () => {
+    vi.stubEnv("AUTOMATION_HMAC_SECRET", "shared-secret");
+    vi.stubEnv("N8N_WEBHOOK_URL", "https://n8n.test/webhook/lendloop-request");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("boom", { status: 500 })),
+    );
+
+    const t = convexTest(schema, modules);
+    const { loanId } = await seedLoan(t);
+    await expect(
+      t.action(internal.automation.dispatchRequestEvent, {
+        eventId: `${loanId}:requested`,
+        loanId,
+        audience: "owner",
+      }),
+    ).rejects.toThrowError("Webhook failed with status 500");
+  });
+});
+
+describe("seed demo", () => {
+  test("creates one trusted owner and the demo tools once", async () => {
+    const t = convexTest(schema, modules);
+
+    await t.mutation(internal.seed.demo, {});
+    await t.mutation(internal.seed.demo, {});
+
+    const owner = await t.run((ctx) =>
+      ctx.db
+        .query("users")
+        .withIndex("by_clerk_id", (q) => q.eq("clerkId", "seed-demo-owner"))
+        .unique(),
+    );
+    expect(owner).toMatchObject({ name: "Camille", trusted: true, role: "user" });
+
+    const tools = await t.run((ctx) => ctx.db.query("tools").collect());
+    expect(tools).toHaveLength(8);
+    expect(tools.every((tool) => tool.ownerId === owner?._id)).toBe(true);
+  });
+});
+
+describe("current user and recipients", () => {
+  test("me returns null without a session and the profile with one", async () => {
+    const t = convexTest(schema, modules);
+    expect(await t.query(api.users.me)).toBeNull();
+
+    const userId = await seedUser(t, "owner");
+    const me = await t
+      .withIdentity({ subject: "owner" })
+      .query(api.users.me);
+    expect(me?._id).toBe(userId);
+  });
+
+  test("recipientForLoan rejects a missing loan", async () => {
+    const t = convexTest(schema, modules);
+    const ownerId = await seedUser(t, "owner");
+    const toolId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ...toolFields,
+        ownerId,
+        availability: "available",
+      }),
+    );
+    const loanId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("loans", {
+        toolId,
+        ownerId,
+        borrowerId: ownerId,
+        startAt: 1,
+        endAt: 2,
+        status: "pending",
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+
+    await expect(
+      t.query(internal.automation.recipientForLoan, {
+        loanId,
+        audience: "borrower",
+      }),
+    ).rejects.toThrowError("Not found");
+  });
+});
+
+describe("automation HTTP signature guard", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("every route rejects a request without a signature", async () => {
+    vi.stubEnv("AUTOMATION_HMAC_SECRET", "shared-secret");
+    const t = convexTest(schema, modules);
+
+    const claim = await t.fetch("/automation/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ eventId: "e1", kind: "request", loanId: "x" }),
+    });
+    expect(claim.status).toBe(401);
+
+    const event = await t.fetch("/automation/event", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(event.status).toBe(401);
+
+    const recipient = await t.fetch(
+      "/automation/recipient?loanId=x&audience=borrower",
+    );
+    expect(recipient.status).toBe(401);
+
+    const overdue = await t.fetch("/automation/overdue");
+    expect(overdue.status).toBe(401);
+  });
+
+  test("every route rejects a stale timestamp", async () => {
+    const secret = "shared-secret";
+    vi.stubEnv("AUTOMATION_HMAC_SECRET", secret);
+    const t = convexTest(schema, modules);
+    const stale = String(Date.now() - 6 * 60_000);
+
+    const signStale = async (payload: string) => {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const bytes = await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${stale}.${payload}`),
+      );
+      return Array.from(new Uint8Array(bytes))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    };
+
+    const overdueSig = await signStale("overdue");
+    const staleOverdue = await t.fetch("/automation/overdue", {
+      headers: {
+        "x-lendloop-timestamp": stale,
+        "x-lendloop-signature": `sha256=${overdueSig}`,
+      },
+    });
+    expect(staleOverdue.status).toBe(401);
+
+    const eventBody = JSON.stringify({ eventId: "e1" });
+    const eventSig = await signStale(eventBody);
+    const staleEvent = await t.fetch("/automation/event", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lendloop-timestamp": stale,
+        "x-lendloop-signature": `sha256=${eventSig}`,
+      },
+      body: eventBody,
+    });
+    expect(staleEvent.status).toBe(401);
   });
 });
